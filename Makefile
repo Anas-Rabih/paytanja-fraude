@@ -1,0 +1,33 @@
+PY := .venv/bin/python
+TOPICS := docker exec kafka-1 /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka-1:19092
+
+.PHONY: install up topics describe generer lire test down
+
+install: .venv/.ok            ## Environnement Python
+.venv/.ok: requirements.txt
+	python3 -m venv .venv
+	.venv/bin/pip install -q -r requirements.txt
+	touch $@
+
+up: install                   ## Tout démarrer (Kafka, Cassandra, topics)
+	docker compose --profile kafka --profile cassandra up -d --wait --wait-timeout 420
+	$(MAKE) topics
+
+topics:                       ## Créer les topics (relançable)
+	$(TOPICS) --create --if-not-exists --topic transactions --partitions 6 --replication-factor 3 --config min.insync.replicas=2
+	$(TOPICS) --create --if-not-exists --topic alertes --partitions 6 --replication-factor 3 --config min.insync.replicas=2
+
+describe:                     ## Leaders, répliques et ISR
+	$(TOPICS) --describe --topic transactions
+
+generer: install              ## Envoyer les paiements (Ctrl+C pour arrêter)
+	$(PY) -m generateur.producteur
+
+lire:                         ## Afficher 10 messages du topic
+	docker exec kafka-1 /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka-1:19092 --topic transactions --max-messages 10 --timeout-ms 20000
+
+test: install                 ## Tests sans Docker
+	$(PY) -m pytest -q
+
+down:                         ## Tout arrêter (efface les données Kafka et Cassandra)
+	docker compose --profile kafka --profile cassandra down

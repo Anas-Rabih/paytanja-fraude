@@ -1,0 +1,81 @@
+# Base : docker-compose.yml du cours (Pr. H. Zili). Ajout : healthcheck Kafka.
+x-kafka-env: &kafka-env
+  KAFKA_PROCESS_ROLES: broker,controller
+  KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-1:9093,2@kafka-2:9093,3@kafka-3:9093
+  KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+  KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+  KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+  CLUSTER_ID: 4L6g3nShT-eMCtK--X86sw
+  KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+  KAFKA_MIN_INSYNC_REPLICAS: 2
+  KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+  KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+  KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+  KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+  KAFKA_LOG_DIRS: /tmp/kraft-combined-logs
+  KAFKA_HEAP_OPTS: "-Xmx512m -Xms512m"
+
+x-kafka-health: &kafka-health
+  # KAFKA_HEAP_OPTS réduit : la sonde lance sa propre JVM
+  test: ["CMD-SHELL", "KAFKA_HEAP_OPTS=-Xmx128m /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:19092 >/dev/null 2>&1"]
+  interval: 15s
+  timeout: 15s
+  retries: 12
+  start_period: 20s
+
+x-cassandra-env: &cassandra-env
+  CASSANDRA_CLUSTER_NAME: cours-bigdata
+  CASSANDRA_SEEDS: cassandra-1
+  CASSANDRA_DC: dc_tanger
+  CASSANDRA_ENDPOINT_SNITCH: GossipingPropertyFileSnitch
+  MAX_HEAP_SIZE: 1G
+
+x-cassandra-health: &cassandra-health
+  test: ["CMD-SHELL", "cqlsh -e 'describe keyspaces' || exit 1"]
+  interval: 20s
+  timeout: 10s
+  retries: 20
+
+services:
+  kafka-1:
+    image: apache/kafka:4.4.0
+    profiles: ["kafka"]
+    container_name: kafka-1
+    ports: ["127.0.0.1:9092:9092"]
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 1
+      KAFKA_LISTENERS: INTERNAL://:19092,CONTROLLER://:9093,EXTERNAL://:9092
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka-1:19092,EXTERNAL://localhost:9092
+    healthcheck: *kafka-health
+  kafka-2:
+    image: apache/kafka:4.4.0
+    profiles: ["kafka"]
+    container_name: kafka-2
+    ports: ["127.0.0.1:9094:9094"]
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 2
+      KAFKA_LISTENERS: INTERNAL://:19092,CONTROLLER://:9093,EXTERNAL://:9094
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka-2:19092,EXTERNAL://localhost:9094
+    healthcheck: *kafka-health
+  kafka-3:
+    image: apache/kafka:4.4.0
+    profiles: ["kafka"]
+    container_name: kafka-3
+    ports: ["127.0.0.1:9095:9095"]
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 3
+      KAFKA_LISTENERS: INTERNAL://:19092,CONTROLLER://:9093,EXTERNAL://:9095
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka-3:19092,EXTERNAL://localhost:9095
+    healthcheck: *kafka-health
+
+  # Un seul nœud, comme demandé par l'énoncé (RF = 1 en TP, RF = 3 en production)
+  cassandra-1:
+    image: cassandra:5.0
+    profiles: ["cassandra"]
+    container_name: cassandra-1
+    ports: ["127.0.0.1:9042:9042"]
+    environment: *cassandra-env
+    healthcheck: *cassandra-health
