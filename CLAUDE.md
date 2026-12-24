@@ -24,7 +24,7 @@ Spark 4.1.x, Iceberg 1.12.0 (`iceberg-spark-runtime-4.1_2.13`), Kafka 4.4.0, Cas
 - Règle rafale : plus de 5 transactions en 1 min, fenêtre glissante (pas 10 s), mode `update`, watermark 2 min.
 - Alerte : `tx_id`, règle, score. Dédoublonnage sur (`tx_id`, règle), car le puits Kafka est at-least-once.
 - Bronze : dédoublonner le lot, puis `MERGE` sur `tx_id`. Catalogue `hadoop`, chemin absolu, un seul programme écrit par table.
-- Cassandra : `PRIMARY KEY ((carte_id), ts, tx_id)`, `ts DESC`, TTL 7 jours. RF 1 en TP ; RF 3 et `LOCAL_QUORUM` en production.
+- Cassandra : `PRIMARY KEY ((carte_id), ts, tx_id)`, `ts DESC`, TTL 7 jours. RF 1 en TP ; RF 3 et `LOCAL_QUORUM` en production. Écriture par une requête séparée de la détection, relancée seule en cas de panne.
 - Moyenne Gold : exclure les transactions ayant déclenché une alerte, sans lire `fraude_injectee`.
 - Airflow 3 : `@daily` donne à `ds` le jour du lancement ; utiliser `CronDataIntervalTimetable` pour traiter la veille.
 - Rappel de la rafale : mesurer par transaction et par rafale.
@@ -34,11 +34,11 @@ Spark 4.1.x, Iceberg 1.12.0 (`iceberg-spark-runtime-4.1_2.13`), Kafka 4.4.0, Cas
 1. [x] Docker, topics, générateur (validée le 24/12/2026 avec les vrais conteneurs, panne d'un broker comprise)
 2. [x] Kafka -> Spark -> Iceberg Bronze, amorçage de l'historique (validée le 24/12/2026, deux `kill -9` compris)
 3. [x] Règles et topic `alertes`, latence p95 < 5 s (validée le 24/12/2026 : p95 de 1,71 s, deux `kill -9` compris)
-4. [ ] Cassandra, test d'arrêt brutal sans perte ni doublon
+4. [x] Cassandra, test d'arrêt brutal sans perte ni doublon (validée le 24/12/2026 : 0 carte différente sur 500, p95 des alertes de 1,78 s)
 5. [ ] DAG Airflow, contrôle qualité bloquant, Gold
    - La moyenne Gold doit aussi exclure les montants supérieurs à 10 fois la médiane de la carte, car l'amorçage contient des fraudes sans alerte. Ne jamais lire `fraude_injectee` pour cela.
 6. [ ] Précision, rappel, analyse critique, puis rapport et bonus
 
 ## Commandes
 
-`make up`, `make amorcer`, `make moyenne`, `make historique`, `make detection`, `make alertes`, `make latence`, `make generer`, `make verifier`, `make lire`, `make describe`, `make test`, `make test-reprise`, `make test-reprise-detection`, `make reset`, `make down`
+`make up`, `make amorcer`, `make moyenne`, `make historique`, `make detection`, `make alertes`, `make carte CARTE=C0042`, `make latence`, `make generer`, `make verifier`, `make lire`, `make describe`, `make test`, `make test-reprise`, `make test-reprise-detection`, `make test-reprise-cassandra`, `make reset`, `make down`

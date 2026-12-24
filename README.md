@@ -2,7 +2,7 @@
 
 Mini-projet Big Data (Pr. H. Zili). Données entièrement générées.
 
-**État :** étape 3 sur 6 (cluster, générateur, historique Iceberg Bronze, détection). Cassandra et Airflow à venir.
+**État :** étape 4 sur 6 (cluster, générateur, historique Iceberg Bronze, détection, Cassandra). Airflow à venir.
 
 **Référence :** [cahier des charges](docs/cahier-des-charges.md) (exigences, architecture, planning, risques).
 
@@ -11,13 +11,14 @@ Mini-projet Big Data (Pr. H. Zili). Données entièrement générées.
 Prérequis : Docker avec Compose v2, Python 3.12, `make`, Java 17 ou 21 (désigné par `JAVA_HOME`). Le premier lancement de Spark télécharge ses connecteurs.
 
 ```bash
-make up        # Kafka (3 brokers), Cassandra (1 nœud), topics
+make up        # Kafka (3 brokers), Cassandra (1 nœud), topics, table ; relançable
 make amorcer   # 3 jours passés dans Bronze, historique arrêté
 make moyenne   # moyenne par carte, de Bronze vers Gold
 make historique  # Kafka vers Iceberg Bronze, dans son propre terminal
-make detection   # les deux règles vers le topic alertes, dans son propre terminal
+make detection   # les deux règles vers le topic alertes, et Cassandra, dans son propre terminal
 make generer   # envoie les paiements, Ctrl+C pour arrêter
 make alertes   # affiche 10 alertes
+make carte CARTE=C0042  # ses 20 dernières transactions et le temps de réponse
 make latence   # p50, p95 et max des alertes sur 5 min de flux
 make lire      # dans un autre terminal : affiche 10 messages
 make describe  # leaders, répliques, ISR
@@ -25,7 +26,8 @@ make verifier  # compare Bronze à Kafka, une fois le topic rattrapé
 make test      # tests, sans Docker
 make test-reprise  # kill -9 pendant un envoi, avec les conteneurs
 make test-reprise-detection  # kill -9 de la détection pendant un envoi
-make reset     # efface Kafka, checkpoints et warehouse, après confirmation
+make test-reprise-cassandra  # kill -9 pendant l'écriture vers Cassandra
+make reset     # efface Kafka, checkpoints, warehouse et table Cassandra, après confirmation
 make down      # arrête tout et efface les données des conteneurs
 ```
 
@@ -97,8 +99,68 @@ Objectif p95 < 5 s atteint. Avec 52 alertes, le p95 repose sur les 3 plus lentes
 
 `make test-reprise-detection` tue Python et la JVM deux fois pendant un envoi, puis recalcule les alertes attendues en Python, sans Spark. Dernier résultat (24/12/2026) : 90 alertes attendues (29 montant, 61 rafale), 90 reçues, 0 manquante, 0 en trop, 3 renvois après relance ([capture](docs/captures/13-reprise-detection.png)).
 
+## Choix de l'étape 4
+
+| Choix | Raison |
+|---|---|
+| `PRIMARY KEY ((carte_id), ts, tx_id)`, `ts DESC` | Une partition par carte, déjà triée : `LIMIT 20` lit le début d'une seule partition, sans `ALLOW FILTERING`. `tx_id` distingue deux paiements de même `ts` |
+| TTL de 7 jours | Environ 25 000 lignes par carte au plus : partition bornée. Kafka garde aussi 7 jours par défaut |
+| Requête Spark séparée, au plus 2 tâches sur 8 | Même pendant un rattrapage, 6 tâches restent libres pour les règles |
+| Requête préparée, 64 envois en vol par tâche | Analysée une seule fois par Cassandra ; on n'attend pas chaque réponse avant l'envoi suivant |
+| Pas de `BATCH` | Il mélangerait des cartes, donc des partitions : un seul nœud devrait tout coordonner |
+| Première erreur levée | Le lot n'est pas validé, il est rejoué. Un `INSERT` de même clé réécrit la même ligne : pas de doublon |
+| Seule la requête Cassandra est relancée, toutes les 5 s | Une panne de Cassandra n'arrête pas les alertes |
+| UUID de la table gardé avec le checkpoint | Il change si la table est recréée : la détection refuse alors de démarrer, au lieu de laisser un trou |
+| `ts` envoyé en millisecondes | Spark donne à Python une date locale sans fuseau, que le pilote prendrait pour de l'UTC |
+
+Pilote : `cassandra-driver` 3.30.1. Python 3.12 a supprimé `asyncore`, l'ancienne boucle réseau du pilote ; la version installée utilise `libev`, vérifié ici avec Python 3.12.
+
+### Cohérence
+
+`CASSANDRA_COHERENCE` règle le niveau des lectures et des écritures, `ONE` par défaut. Exemple : `CASSANDRA_COHERENCE=LOCAL_QUORUM make detection`.
+
+Une lecture voit la dernière écriture confirmée si les répliques lues et écrites se recoupent : **R + W > RF**.
+
+| | RF | Écriture W | Lecture R | R + W > RF | Nœuds en panne tolérés |
+|---|---|---|---|---|---|
+| TP | 1 | `ONE` = 1 | `ONE` = 1 | 2 > 1, oui | 0 |
+| Production | 3 | `LOCAL_QUORUM` = 2 | `LOCAL_QUORUM` = 2 | 4 > 3, oui | 1 par centre |
+| À éviter | 3 | `ONE` = 1 | `ONE` = 1 | 2 > 3, non | 2, mais lecture parfois périmée |
+
+`LOCAL_QUORUM` plutôt que `QUORUM` : la majorité est prise dans le centre local, sans attendre un centre distant. La garantie vaut donc à l'intérieur d'un centre. En production, il faut au moins 3 nœuds et `{'dc_tanger': 3}` dans `cassandra/schema.cql`.
+
+### Résultats (24/12/2026, vrais conteneurs)
+
+`make test-reprise-cassandra` tue Python et la JVM deux fois pendant un envoi, puis compare les 20 dernières transactions de chaque carte avec Kafka, relu sans Spark.
+
+| Mesure | Résultat |
+|---|---|
+| Premier `kill -9` | lot non validé, 0 ligne écrite sur 239 |
+| Second `kill -9` | lot non validé, 329 lignes écrites sur 624 |
+| Cartes comparées / lignes lues | 500 / 10 000 |
+| Cartes différentes de Kafka | **0** |
+
+Contrôle : une ligne supprimée à la main est bien signalée par la comparaison.
+
+Lecture `make carte` : 0,9 à 3,2 ms sur 4 lectures, sans compter la connexion ni la préparation de la requête.
+
+Latence des alertes avec Cassandra et l'historique actifs, `make latence` sur 5 min :
+
+| Règle | Alertes | p50 | p95 | max |
+|---|---|---|---|---|
+| montant | 7 | 1,26 s | 1,70 s | 1,70 s |
+| rafale | 11 | 0,98 s | 1,78 s | 1,78 s |
+| toutes | 18 | 1,23 s | **1,78 s** | 1,78 s |
+
+Objectif p95 < 5 s atteint. Avec 18 alertes seulement, le p95 est égal au maximum : l'écart avec les 1,71 s de l'étape 3 n'est pas significatif.
+
 ## Limites connues
 
+- Avec un seul nœud et RF 1, une panne de Cassandra rend les lectures impossibles et la perte du disque efface la table. Elle se reconstruit depuis Kafka, qui garde 7 jours.
+- Le TTL part de l'écriture, pas de `ts` : une transaction relue depuis Kafka reste 7 jours de plus.
+- L'amorçage n'est pas dans Cassandra : il n'est écrit que dans Bronze.
+- Un `TRUNCATE` fait à la main garde l'UUID de la table et n'est donc pas détecté. Utiliser `make reset`.
+- Si Cassandra ne répond pas, la détection refuse de démarrer ; en marche, elle continue sans elle.
 - Un paiement dont le `ts` a plus de 1 min d'avance sur l'heure Kafka est ignoré par la détection, mais gardé dans Bronze. L'horloge de l'émetteur doit donc être à peu près juste.
 - Une rafale étalée sur 50 à 60 s peut échapper aux fenêtres, qui avancent par pas de 10 s.
 - Une carte absente de Gold n'a pas de moyenne, donc pas d'alerte montant.
@@ -114,4 +176,4 @@ Objectif p95 < 5 s atteint. Avec 52 alertes, le p95 repose sur les 3 plus lentes
 
 ## Usage d'assistants IA
 
-Le cahier des charges et le code des étapes 1 à 3 ont été rédigés avec Claude (Anthropic), à partir du cours. À compléter par le binôme : relecture, tests et modifications.
+Le cahier des charges et le code des étapes 1 à 4 ont été rédigés avec Claude (Anthropic), à partir du cours. À compléter par le binôme : relecture, tests et modifications.
