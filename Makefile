@@ -1,7 +1,7 @@
 PY := .venv/bin/python
 TOPICS := docker exec kafka-1 /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka-1:19092
 
-.PHONY: install up topics describe generer lire historique amorcer test down
+.PHONY: install up topics describe generer lire historique amorcer verifier test test-reprise down
 
 install: .venv/.ok            ## Environnement Python
 .venv/.ok: requirements.txt
@@ -31,6 +31,12 @@ historique: install           ## Kafka vers Iceberg Bronze (Ctrl+C pour arrêter
 
 amorcer: install              ## 3 jours passés dans Bronze (historique arrêté)
 	$(PY) -m generateur.amorcage
+
+verifier: install             ## Comparer Bronze à Kafka
+	$(PY) -m streaming.verifier
+
+test-reprise: install         ## Arrêts brutaux pendant un envoi (conteneurs démarrés)
+	$(PY) -m tests.reprise
 
 test: install                 ## Tests sans Docker
 	$(PY) -m pytest -q
