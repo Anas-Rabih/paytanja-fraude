@@ -36,6 +36,7 @@ Spark 4.1.x, Iceberg 1.12.0 (`iceberg-spark-runtime-4.1_2.13`), Kafka 4.4.0, Cas
 3. [ ] Règles et topic `alertes`, latence p95 < 5 s
 4. [ ] Cassandra, test d'arrêt brutal sans perte ni doublon
 5. [ ] DAG Airflow, contrôle qualité bloquant, Gold
+   - La moyenne Gold doit aussi exclure les montants supérieurs à 10 fois la médiane de la carte, car l'amorçage contient des fraudes sans alerte. Ne jamais lire `fraude_injectee` pour cela.
 6. [ ] Précision, rappel, analyse critique, puis rapport et bonus
 
 ## Commandes
