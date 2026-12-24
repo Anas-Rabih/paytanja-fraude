@@ -17,6 +17,11 @@ def checkpoint(nom):
     return CHECKPOINTS / nom
 
 
+def a_deja_lu(nom):
+    """True si le checkpoint contient au moins un lot commencé."""
+    return any(checkpoint(nom).glob("offsets/[0-9]*"))
+
+
 def verifier_topic(topic, nom):
     """Refuse de reprendre si le topic a été recréé sans effacer le checkpoint.
 
@@ -27,7 +32,7 @@ def verifier_topic(topic, nom):
     description = admin.describe_topics(TopicCollection([topic]), request_timeout=15)[topic].result()
     actuel = str(description.topic_id)
     fichier = CHECKPOINTS / f"{nom}.topic_id"
-    if any(checkpoint(nom).glob("offsets/[0-9]*")):
+    if a_deja_lu(nom):
         if not fichier.exists() or fichier.read_text() != actuel:
             raise SystemExit(f"Topic {topic} recréé depuis le dernier checkpoint : lancer make reset.")
         return True

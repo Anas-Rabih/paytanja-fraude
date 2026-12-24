@@ -1,7 +1,8 @@
 """Détection : deux règles sur « transactions », alertes dans le topic « alertes ».
 
 Une requête par règle, avec un lot par seconde. Séparée de l'historique : une écriture
-Iceberg lente ne retarde jamais une alerte.
+Iceberg lente ne retarde jamais une alerte. Une troisième requête écrit les transactions
+dans Cassandra ; si elle échoue, elle est relancée sans arrêter les règles.
 """
 import json
 import time
@@ -10,7 +11,7 @@ from confluent_kafka import Producer
 
 from generateur.producteur import BOOTSTRAP, CONFIG
 from jobs.moyenne_carte import TABLE as TABLE_MOYENNES
-from streaming import regles
+from streaming import cassandra, regles
 from streaming.kafka import ALERTES, TRANSACTIONS, checkpoint, lire_topic, verifier_topic
 from streaming.session import VERROU_DETECTION, attendre_arret, creer_session, verrouiller
 
@@ -82,13 +83,42 @@ def traiter(regle, emetteur, appliquer):
     return lot_vers_kafka
 
 
+def demarrer_cassandra(spark, session):
+    """Lance l'écriture vers Cassandra, ou la reprend au lot interrompu."""
+    cassandra.verifier_table(session)
+    verifier_topic(TRANSACTIONS, cassandra.NOM)
+    (
+        cassandra.preparer(lire_topic(spark, TRANSACTIONS))
+        .writeStream.queryName(cassandra.NOM)
+        .foreachBatch(cassandra.ecrire_lot(session))
+        .option("checkpointLocation", checkpoint(cassandra.NOM).as_uri())
+        .trigger(processingTime="1 second")
+        .start()
+    )
+
+
+def relancer_cassandra(spark, session):
+    """Retourne True si l'écriture est repartie, False si Cassandra ne répond toujours pas."""
+    try:
+        demarrer_cassandra(spark, session)
+    except cassandra.INJOIGNABLE:
+        print("Cassandra ne répond pas. Les alertes continuent ; nouvel essai dans 5 s.", flush=True)
+        return False
+    print("Écriture vers Cassandra relancée : le lot interrompu est rejoué.", flush=True)
+    return True
+
+
 def main():
-    spark = creer_session("paytanja-detection", memoire="1g")
+    # 8 tâches : l'écriture Cassandra en occupe au plus 2, les règles en gardent au moins 6
+    spark = creer_session("paytanja-detection", memoire="1g", taches=6 + cassandra.TACHES)
     # En mode update, un lot sans donnée ne sert qu'à nettoyer l'état : le lot suivant le fera
     spark.conf.set("spark.sql.streaming.noDataMicroBatches.enabled", "false")
     verrou = verrouiller(spark, VERROU_DETECTION)  # à garder jusqu'à la fin
     if not spark.catalog.tableExists(TABLE_MOYENNES) or spark.table(TABLE_MOYENNES).isEmpty():
         raise SystemExit("Moyennes absentes : lancer make moyenne d'abord.")
+
+    session = cassandra.connecter_ou_quitter()
+    cassandra.verifier_table(session)  # avant de lancer les règles
 
     moyennes = Moyennes()
     requetes = {
@@ -108,8 +138,10 @@ def main():
             .trigger(processingTime="1 second")
             .start()
         )
+    demarrer_cassandra(spark, session)
     print("Détection démarrée, un lot par seconde. Ctrl+C pour arrêter.", flush=True)
-    attendre_arret(spark)
+    attendre_arret(spark, essentielles=[f"detection_{r}" for r in requetes],
+                   relancer=lambda: relancer_cassandra(spark, session))
     del verrou
 
 

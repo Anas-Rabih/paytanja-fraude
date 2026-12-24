@@ -13,14 +13,14 @@ FACTEUR_MONTANT = 10
 SEUIL_RAFALE = 6  # « plus de 5 »
 
 
-def valider(messages):
+def valider(messages, schema=SCHEMA):
     """Écarte les JSON invalides et les ts trop loin dans le futur.
 
     À appliquer avant le watermark : il suit le plus grand ts vu, donc un seul ts futur
     ferait rejeter tous les paiements suivants. On compare à l'heure de réception par Kafka
     et non à l'horloge, pour que le rejeu d'un lot donne le même résultat.
     """
-    lus = messages.select(F.from_json("valeur", SCHEMA).alias("tx"), "kafka_ts")
+    lus = messages.select(F.from_json("valeur", schema).alias("tx"), "kafka_ts")
     valide = F.col("tx.ts") <= F.col("kafka_ts") + F.expr(f"INTERVAL {AVANCE_MAX_S} SECONDS")
     for champ in CHAMPS:
         valide &= F.col(f"tx.{champ}").isNotNull()

@@ -5,9 +5,11 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pyspark
+from pyspark.errors import StreamingQueryException
 from pyspark.sql import SparkSession
 
 RACINE = Path(__file__).resolve().parent.parent  # absolu, quel que soit le dossier de lancement
@@ -17,6 +19,7 @@ VERROU_BRONZE = RACINE / ".bronze.verrou"
 VERROU_DETECTION = RACINE / ".detection.verrou"
 
 CATALOGUE = "paytanja"
+RELANCE_S = 5
 PAQUETS = ",".join([
     # même version que PySpark : le connecteur utilise des classes internes de Spark
     f"org.apache.spark:spark-sql-kafka-0-10_2.13:{pyspark.__version__}",
@@ -35,14 +38,14 @@ def verifier_java():
         raise SystemExit(f"Java 17 ou 21 requis, trouvé : {sortie.splitlines()[0]}. Corriger JAVA_HOME.")
 
 
-def creer_session(nom, warehouse=WAREHOUSE, memoire="2g"):
+def creer_session(nom, warehouse=WAREHOUSE, memoire="2g", taches=6):
     verifier_java()
     os.environ["SPARK_LOCAL_IP"] = "127.0.0.1"  # rien n'est exposé sur le réseau
     os.environ["PYSPARK_PYTHON"] = sys.executable  # le Python du venv, pas celui du système
     catalogue = f"spark.sql.catalog.{CATALOGUE}"
     spark = (
         SparkSession.builder.appName(nom)
-        .master("local[6]")  # une tâche par partition Kafka
+        .master(f"local[{taches}]")  # 6 : une tâche par partition Kafka
         .config("spark.driver.memory", memoire)
         .config("spark.sql.shuffle.partitions", "6")
         .config("spark.sql.session.timeZone", "UTC")
@@ -76,13 +79,32 @@ def verrouiller(spark, chemin):
     return canal, verrou
 
 
-def attendre_arret(spark):
-    """Laisse tourner les requêtes jusqu'à Ctrl+C. Si l'une échoue, l'erreur arrête tout."""
+def attendre_arret(spark, essentielles=(), relancer=None):
+    """Laisse tourner les requêtes jusqu'à Ctrl+C. Si l'une échoue, l'erreur arrête tout.
+
+    Exception : si relancer est donné et que les requêtes essentielles tournent encore,
+    relancer() est appelée toutes les 5 s jusqu'à ce qu'elle retourne True.
+    """
+    def essentielles_actives():
+        return set(essentielles) <= {q.name for q in spark.streams.active}
+
+    prochaine_relance = None
     demande = {"arret": False}
     for s in (signal.SIGINT, signal.SIGTERM):
         signal.signal(s, lambda *_: demande.update(arret=True))
-    while not demande["arret"] and not spark.streams.awaitAnyTermination(1):
-        pass
+    while not demande["arret"]:
+        try:
+            if spark.streams.awaitAnyTermination(1):
+                break
+        except StreamingQueryException:
+            if relancer is None or not essentielles_actives():
+                raise
+            spark.streams.resetTerminated()  # sinon la même erreur ressort à chaque appel
+            if not essentielles_actives():  # tombée entre les deux lignes, donc oubliée aussi
+                raise
+            prochaine_relance = time.monotonic() + RELANCE_S
+        if prochaine_relance and time.monotonic() >= prochaine_relance:
+            prochaine_relance = None if relancer() else time.monotonic() + RELANCE_S
     for requete in spark.streams.active:
         requete.stop()
     spark.stop()
