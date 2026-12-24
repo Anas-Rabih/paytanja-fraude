@@ -5,7 +5,7 @@ TOPICS := docker exec kafka-1 /opt/kafka/bin/kafka-topics.sh --bootstrap-server 
 
 install: .venv/.ok            ## Environnement Python
 .venv/.ok: requirements.txt
-	python3 -m venv .venv
+	python3.12 -m venv .venv
 	.venv/bin/pip install -q -r requirements.txt
 	touch $@
 

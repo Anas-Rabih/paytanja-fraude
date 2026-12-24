@@ -1,0 +1,42 @@
+# PayTanja : contexte pour Claude Code
+
+Mini-projet Big Data (Pr. H. Zili), en binôme (Anas, Oussama). Rendu avant le 10 janvier 2027.
+Énoncé : https://hzili.notion.site/mini-projet-paytanja
+Cours : https://hzili.notion.site/big-data-clusters-distribues
+
+## Règles de travail
+
+- Une étape à la fois. Une étape est finie quand son test d'acceptation passe avec les vrais conteneurs.
+- Un commit par fonctionnalité. Demander avant de pousser.
+- Expliquer chaque choix : les deux membres doivent défendre tout le code en soutenance.
+- Tenir à jour dans le README les limites connues et la déclaration d'usage de l'IA.
+- `fraude_injectee` sert à l'évaluation, jamais aux règles.
+
+## Versions imposées par le cours
+
+Spark 4.1.x, Iceberg 1.12.0 (`iceberg-spark-runtime-4.1_2.13`), Kafka 4.4.0, Cassandra 5.0, Airflow 3.3.x, Python 3.12, Java 17 ou 21.
+
+## Décisions
+
+- Deux traitements Spark : détection (micro-batch 1 s ; alertes et Cassandra) et historique (30 s ; topics `transactions` et `alertes` vers Bronze).
+- Règle montant : `montant > 10 x moyenne_carte`, moyenne Gold relue dans `foreachBatch`.
+- Règle rafale : plus de 5 transactions en 1 min, fenêtre glissante (pas 10 s), mode `update`, watermark 2 min.
+- Alerte : `tx_id`, règle, score. Dédoublonnage sur (`tx_id`, règle), car le puits Kafka est at-least-once.
+- Bronze : dédoublonner le lot, puis `MERGE` sur `tx_id`. Catalogue `hadoop`, chemin absolu, un seul programme écrit par table.
+- Cassandra : `PRIMARY KEY ((carte_id), ts, tx_id)`, `ts DESC`, TTL 7 jours. RF 1 en TP ; RF 3 et `LOCAL_QUORUM` en production.
+- Moyenne Gold : exclure les transactions ayant déclenché une alerte, sans lire `fraude_injectee`.
+- Airflow 3 : `@daily` donne à `ds` le jour du lancement ; utiliser `CronDataIntervalTimetable` pour traiter la veille.
+- Rappel de la rafale : mesurer par transaction et par rafale.
+
+## Étapes
+
+1. [x] Docker, topics, générateur (tests unitaires OK ; à valider avec les vrais conteneurs)
+2. [ ] Kafka -> Spark -> Iceberg Bronze, amorçage de l'historique
+3. [ ] Règles et topic `alertes`, latence p95 < 5 s
+4. [ ] Cassandra, test d'arrêt brutal sans perte ni doublon
+5. [ ] DAG Airflow, contrôle qualité bloquant, Gold
+6. [ ] Précision, rappel, analyse critique, puis rapport et bonus
+
+## Commandes
+
+`make up`, `make generer`, `make lire`, `make describe`, `make test`, `make down`
