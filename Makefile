@@ -1,7 +1,7 @@
 PY := .venv/bin/python
 TOPICS := docker exec kafka-1 /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka-1:19092
 
-.PHONY: install up topics schema describe generer lire historique amorcer moyenne detection alertes latence verifier test test-reprise test-reprise-detection reset down
+.PHONY: install up topics schema describe generer lire historique amorcer moyenne detection alertes carte latence verifier test test-reprise test-reprise-detection reset down
 
 install: .venv/.ok            ## Environnement Python
 .venv/.ok: requirements.txt
@@ -43,6 +43,9 @@ detection: install            ## Règles montant et rafale vers le topic alertes
 
 alertes:                      ## Afficher 10 alertes du topic
 	docker exec kafka-1 /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka-1:19092 --topic alertes --from-beginning --max-messages 10 --timeout-ms 20000 --property print.key=true
+
+carte: install                ## 20 dernières transactions : make carte CARTE=C0042
+	@$(PY) -m streaming.carte "$(CARTE)"
 
 latence: install              ## p50, p95 et max sur 5 min (générateur et détection en marche)
 	$(PY) -m streaming.latence
