@@ -1,10 +1,12 @@
 """Bronze avec un vrai Spark et un vrai Iceberg, dans un dossier temporaire (sans Kafka)."""
 import json
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pytest
 
+from generateur import amorcage
+from generateur.simulation import creer_cartes
 from streaming import bronze
 from streaming.session import creer_session
 
@@ -90,3 +92,16 @@ def test_merge_ne_lit_que_le_jour_du_lot(spark):
     assert sorted(l.tx_id for l in du_jour.collect()) == ["2026-12-22", "nouveau"]
     with pytest.raises(Exception):  # témoin : une lecture complète échoue bien
         spark.table(bronze.TABLE).collect()
+
+
+def test_amorcage_trois_jours_relancable(spark):
+    aujourd_hui = date(2026, 12, 24)
+    amorcage.amorcer(spark, aujourd_hui, duree=60)
+    table = spark.table(bronze.TABLE)
+    total = table.count()
+    amorcage.amorcer(spark, aujourd_hui, duree=60)
+    table = spark.table(bronze.TABLE)
+    assert table.count() == total > 0
+    assert sorted(l[0] for l in table.selectExpr("string(date(ts))").distinct().collect()) == [
+        "2026-12-21", "2026-12-22", "2026-12-23"]
+    assert {l.carte_id for l in table.collect()} <= {c.carte_id for c in creer_cartes()}
