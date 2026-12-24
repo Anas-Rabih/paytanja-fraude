@@ -83,19 +83,19 @@ Score : `1 - seuil / (2 x valeur)`, soit 0,5 au seuil, puis vers 1. La valeur es
 
 ### Latence (heure Kafka de l'alerte moins `ts` du paiement)
 
-Mesure `make latence` du 24/12/2026 : 5 min de flux à environ 20 paiements par seconde, avec l'historique en marche sur la même machine. Les paiements d'un rattrapage sont exclus.
+Mesure `make latence` du 24/12/2026 ([capture](docs/captures/14-latence.png)) : 5 min de flux à environ 20 paiements par seconde, avec l'historique en marche sur la même machine. Les paiements d'un rattrapage sont exclus.
 
 | Règle | Alertes | p50 | p95 | max |
 |---|---|---|---|---|
-| montant | 15 | 1,52 s | 1,73 s | 1,73 s |
-| rafale | 49 | 1,30 s | 1,86 s | 2,14 s |
-| toutes | 64 | 1,33 s | **1,73 s** | 2,14 s |
+| montant | 15 | 1,42 s | 1,77 s | 1,77 s |
+| rafale | 37 | 1,20 s | 1,71 s | 1,79 s |
+| toutes | 52 | 1,23 s | **1,71 s** | 1,79 s |
 
-Objectif p95 < 5 s atteint. Avec 64 alertes, le p95 repose sur les 4 plus lentes : c'est un ordre de grandeur. L'heure Kafka est celle de l'envoi par la détection, avant l'accusé de réception des répliques.
+Objectif p95 < 5 s atteint. Avec 52 alertes, le p95 repose sur les 3 plus lentes : c'est un ordre de grandeur. L'heure Kafka est celle de l'envoi par la détection, avant l'accusé de réception des répliques.
 
 ### Arrêt brutal de la détection
 
-`make test-reprise-detection` tue Python et la JVM deux fois pendant un envoi, puis recalcule les alertes attendues en Python, sans Spark. Dernier résultat (24/12/2026) : 64 alertes attendues, 64 reçues, 0 manquante, 0 en trop, 4 renvois après relance.
+`make test-reprise-detection` tue Python et la JVM deux fois pendant un envoi, puis recalcule les alertes attendues en Python, sans Spark. Dernier résultat (24/12/2026) : 90 alertes attendues (29 montant, 61 rafale), 90 reçues, 0 manquante, 0 en trop, 3 renvois après relance ([capture](docs/captures/13-reprise-detection.png)).
 
 ## Limites connues
 
