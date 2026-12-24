@@ -5,7 +5,10 @@ from pyspark.sql import functions as F
 SCHEMA = "tx_id STRING, carte_id STRING, montant DECIMAL(12,2), ts TIMESTAMP"
 CHAMPS = ("tx_id", "carte_id", "montant", "ts")
 
-AVANCE_MAX = "INTERVAL 5 MINUTES"
+# L'avance tolérée reste sous le délai du watermark : watermark <= heure Kafka + 60 s - 120 s,
+# donc il ne dépasse jamais l'heure réelle et aucun paiement à l'heure n'est perdu
+AVANCE_MAX_S = 60
+WATERMARK_S = 120
 FACTEUR_MONTANT = 10
 SEUIL_RAFALE = 6  # « plus de 5 »
 
@@ -18,7 +21,7 @@ def valider(messages):
     et non à l'horloge, pour que le rejeu d'un lot donne le même résultat.
     """
     lus = messages.select(F.from_json("valeur", SCHEMA).alias("tx"), "kafka_ts")
-    valide = F.col("tx.ts") <= F.col("kafka_ts") + F.expr(AVANCE_MAX)
+    valide = F.col("tx.ts") <= F.col("kafka_ts") + F.expr(f"INTERVAL {AVANCE_MAX_S} SECONDS")
     for champ in CHAMPS:
         valide &= F.col(f"tx.{champ}").isNotNull()
     return lus.where(valide).select("tx.*")
@@ -52,7 +55,7 @@ def rafale(transactions):
     donnent la même alerte. Une transaction peut sortir de plusieurs fenêtres.
     """
     fenetres = (
-        transactions.withWatermark("ts", "2 minutes")
+        transactions.withWatermark("ts", f"{WATERMARK_S} seconds")
         .groupBy(F.window("ts", "1 minute", "10 seconds"), "carte_id")
         .agg(F.sort_array(F.collect_set(F.struct("ts", "tx_id"))).alias("paiements"))
     )

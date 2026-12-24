@@ -71,7 +71,7 @@ Versions : PySpark 4.1.4, connecteur Kafka 4.1.4, Iceberg 1.12.0.
 | Choix | Raison |
 |---|---|
 | Une requête Spark par règle, un lot par seconde | La règle montant, sans état, n'attend pas la règle rafale |
-| ts futurs écartés avant le watermark | Le watermark suit le plus grand `ts` vu : un seul `ts` futur ferait perdre les paiements suivants |
+| `ts` à plus de 1 min dans le futur écartés avant le watermark | Le watermark suit le plus grand `ts` vu : un seul `ts` futur ferait perdre les paiements suivants. Avec 1 min de tolérance et 2 min de délai, il reste toujours au moins 1 min derrière l'heure de réception Kafka ; un test le prouve |
 | Rang dans la fenêtre trié par `ts` | Chaque transaction à partir de la 6e est signalée, même si plusieurs arrivent dans le même lot |
 | `collect_set` sur (`ts`, `tx_id`) | Compte des transactions distinctes : Kafka peut contenir des doublons |
 | Mémoire des alertes déjà envoyées | En mode `update`, une fenêtre ressort à chaque paiement. Mémoire perdue à l'arrêt : un renvoi est alors possible, éliminé par le `MERGE` sur (`tx_id`, `regle`) |
@@ -95,11 +95,11 @@ Objectif p95 < 5 s atteint. Avec 64 alertes, le p95 repose sur les 4 plus lentes
 
 ### Arrêt brutal de la détection
 
-`make test-reprise-detection` tue Python et la JVM deux fois pendant un envoi, puis recalcule les alertes attendues en Python, sans Spark. Résultat du 24/12/2026 : 76 alertes attendues, 76 reçues, 0 manquante, 0 en trop, 7 renvois après relance.
+`make test-reprise-detection` tue Python et la JVM deux fois pendant un envoi, puis recalcule les alertes attendues en Python, sans Spark. Dernier résultat (24/12/2026) : 64 alertes attendues, 64 reçues, 0 manquante, 0 en trop, 4 renvois après relance.
 
 ## Limites connues
 
-- Un `ts` en avance de 2 à 5 min est accepté mais fait avancer le watermark au-delà de l'heure réelle : des paiements normaux peuvent alors être ignorés par la règle rafale.
+- Un paiement dont le `ts` a plus de 1 min d'avance sur l'heure Kafka est ignoré par la détection, mais gardé dans Bronze. L'horloge de l'émetteur doit donc être à peu près juste.
 - Une rafale étalée sur 50 à 60 s peut échapper aux fenêtres, qui avancent par pas de 10 s.
 - Une carte absente de Gold n'a pas de moyenne, donc pas d'alerte montant.
 - Lors d'un rattrapage de plus de 200 000 messages, les partitions peuvent avancer inégalement et des paiements arriver après le watermark.

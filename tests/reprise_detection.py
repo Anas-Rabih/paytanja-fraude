@@ -19,6 +19,7 @@ from generateur import simulation
 from generateur.producteur import BOOTSTRAP, CONFIG, envoyer
 from jobs.moyenne_carte import TABLE as TABLE_MOYENNES
 from streaming.kafka import ALERTES, TRANSACTIONS, bornes, consommateur
+from streaming.regles import AVANCE_MAX_S
 from streaming.session import creer_session
 from streaming.verifier import lire_kafka, tx_id_valide
 from tests import outils_reprise as outils
@@ -61,7 +62,7 @@ def alertes_attendues(moyennes, depuis):
         if tx_id_valide(m.value()):
             tx = json.loads(m.value())
             t = datetime.fromisoformat(tx["ts"]).timestamp()
-            if t <= m.timestamp()[1] / 1000 + 300:
+            if t <= m.timestamp()[1] / 1000 + AVANCE_MAX_S:
                 paiements[tx["tx_id"]] = (t, tx["carte_id"], tx["montant"])
     attendues, fenetres = set(), defaultdict(list)
     for tx_id, (t, carte, montant) in paiements.items():

@@ -39,8 +39,11 @@ class FauxProducteur:
         return 0
 
 
-def en_flux(spark, dossier, lots, entree=regles.valider):
-    """Passe les lots un par un dans la vraie requête à état. Retourne les alertes envoyées."""
+def en_flux(spark, dossier, lots, entree=regles.valider, watermarks=None):
+    """Passe les lots un par un dans la vraie requête à état. Retourne les alertes envoyées.
+
+    Ajoute à la liste watermarks celui utilisé par chaque lot.
+    """
     for valeurs in lots:
         messages(spark, valeurs).coalesce(1).write.mode("append").parquet(str(dossier / "source"))
     source = (spark.readStream.schema(MESSAGE).option("maxFilesPerTrigger", 1)
@@ -52,6 +55,8 @@ def en_flux(spark, dossier, lots, entree=regles.valider):
                .trigger(availableNow=True).start())
     requete.awaitTermination(90)
     assert len([p for p in requete.recentProgress if p.numInputRows]) == len(lots)
+    if watermarks is not None:
+        watermarks += [datetime.fromisoformat(p.eventTime["watermark"]) for p in requete.recentProgress]
     return producteur.recus
 
 
@@ -69,7 +74,7 @@ def test_etiquette_jamais_lue(spark):
 
 def test_entree_ecarte_invalides_et_futur(spark):
     recu = 60  # secondes après T0, voir messages()
-    valeurs = [tx(1, 0), "pas du json", "{}", tx(2, 0, montant="abc"), tx(3, recu + 301), tx(4, recu + 299)]
+    valeurs = [tx(1, 0), "pas du json", "{}", tx(2, 0, montant="abc"), tx(3, recu + 61), tx(4, recu + 60)]
     assert sorted(l.tx_id for l in regles.valider(messages(spark, valeurs)).collect()) == ["t1", "t4"]
 
 
@@ -122,6 +127,26 @@ def test_un_ts_futur_ne_fait_pas_avancer_le_watermark(spark, tmp_path):
         from pyspark.sql import functions as F
         return m.select(F.from_json("valeur", regles.SCHEMA).alias("tx")).select("tx.*")
     assert en_flux(spark, tmp_path / "sans", lots, sans_filtre) == []
+
+
+def test_watermark_ne_depasse_jamais_l_heure_reelle(spark, tmp_path):
+    """Même avec les ts les plus en avance possible, dont un juste au-delà de la tolérance.
+
+    Tous les messages sont reçus à la même heure : le watermark doit rester derrière elle,
+    et la rafale faite à cette heure doit être détectée.
+    """
+    recu = 60  # secondes après T0, voir messages()
+    limite = recu + regles.AVANCE_MAX_S
+    lots = [[tx("avance", limite, carte="C0002"), tx("rejete", limite + 1, carte="C0002")],
+            [tx("autre", recu, carte="C0003")],
+            [tx(i, recu + i * 0.1) for i in range(6)]]
+    watermarks = []
+    recus = en_flux(spark, tmp_path, lots, watermarks=watermarks)
+    heure_reelle = T0 + timedelta(seconds=recu)
+    # il a bien avancé jusqu'à sa borne (tolérance - délai), sans dépasser l'heure réelle
+    assert max(watermarks) == heure_reelle + timedelta(seconds=regles.AVANCE_MAX_S - regles.WATERMARK_S)
+    assert max(watermarks) < heure_reelle
+    assert [a["tx_id"] for _, a in recus] == ["t5"]
 
 
 # --- Montant et cache des moyennes
