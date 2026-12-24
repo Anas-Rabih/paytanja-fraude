@@ -2,6 +2,7 @@
 
 À lancer avec le générateur et la détection en marche. Seuls comptent les paiements faits
 pendant la mesure : ceux d'un rattrapage, déjà anciens, sont exclus.
+L'écriture vers Cassandra doit suivre le flux au début et à la fin : la mesure se fait avec elle.
 """
 import argparse
 import json
@@ -26,9 +27,9 @@ def centile(valeurs, p):
 def attendre_fin_rattrapage(limite=120):
     fin = time.time() + limite
     while time.time() < fin:
-        retards = [retard(f"detection_{r}", TRANSACTIONS) for r in ("montant", "rafale")]
+        retards = [retard(f"detection_{r}", TRANSACTIONS) for r in ("montant", "rafale", "cassandra")]
         if None not in retards and max(retards) <= RETARD_MAX:
-            return
+            return retards[-1]
         time.sleep(1)
     raise SystemExit("La détection ne suit pas le flux : est-elle démarrée ?")
 
@@ -62,6 +63,7 @@ def main():
     attendre_fin_rattrapage()
     print(f"Mesure pendant {args.duree} s...", flush=True)
     latences = mesurer(args.duree)
+    print(f"Cassandra active, {attendre_fin_rattrapage()} messages en attente")
     toutes = [v for l in latences.values() for v in l]
     if not toutes:
         raise SystemExit("Aucune alerte pendant la mesure : le générateur tourne-t-il ?")
