@@ -1,7 +1,7 @@
 PY := .venv/bin/python
 TOPICS := docker exec kafka-1 /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka-1:19092
 
-.PHONY: install up topics describe generer lire historique amorcer verifier test test-reprise down
+.PHONY: install up topics describe generer lire historique amorcer verifier test test-reprise reset down
 
 install: .venv/.ok            ## Environnement Python
 .venv/.ok: requirements.txt
@@ -41,5 +41,8 @@ test-reprise: install         ## Arrêts brutaux pendant un envoi (conteneurs d�
 test: install                 ## Tests sans Docker
 	$(PY) -m pytest -q
 
-down:                         ## Tout arrêter (efface les données Kafka et Cassandra)
+reset: install                ## Effacer Kafka, checkpoint et warehouse (demande confirmation)
+	$(PY) -m streaming.reset
+
+down:                         ## Tout arrêter (efface Kafka et Cassandra : faire ensuite make reset)
 	docker compose --profile kafka --profile cassandra down
