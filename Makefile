@@ -1,7 +1,7 @@
 PY := .venv/bin/python
 TOPICS := docker exec kafka-1 /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka-1:19092
 
-.PHONY: install up topics describe generer lire historique amorcer moyenne detection alertes verifier test test-reprise reset down
+.PHONY: install up topics describe generer lire historique amorcer moyenne detection alertes latence verifier test test-reprise reset down
 
 install: .venv/.ok            ## Environnement Python
 .venv/.ok: requirements.txt
@@ -40,6 +40,9 @@ detection: install            ## Règles montant et rafale vers le topic alertes
 
 alertes:                      ## Afficher 10 alertes du topic
 	docker exec kafka-1 /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka-1:19092 --topic alertes --from-beginning --max-messages 10 --timeout-ms 20000 --property print.key=true
+
+latence: install              ## p50, p95 et max sur 5 min (générateur et détection en marche)
+	$(PY) -m streaming.latence
 
 verifier: install             ## Comparer Bronze à Kafka
 	$(PY) -m streaming.verifier
