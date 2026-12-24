@@ -1,6 +1,7 @@
 """make reset sur des dossiers temporaires, sans toucher à Docker."""
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -17,6 +18,10 @@ def projet(tmp_path, monkeypatch):
         monkeypatch.setattr(reset, constante, tmp_path / chemin)
     commandes = []
     monkeypatch.setattr(reset.subprocess, "run", lambda c, **_: commandes.append(c))
+    session = SimpleNamespace(execute=lambda requete, **_: commandes.append(requete),
+                              cluster=SimpleNamespace(shutdown=lambda: None))
+    monkeypatch.setattr(reset, "ouvrir_cassandra", lambda: session)
+    monkeypatch.setattr(reset.cassandra, "identifiant", lambda _: "uuid-1")
     return tmp_path, commandes
 
 
@@ -26,6 +31,19 @@ def test_efface_tous_les_checkpoints(projet, monkeypatch):
     reset.main()
     assert not (dossier / "checkpoints").exists() and not (dossier / "lakehouse").exists()
     assert commandes[0][-3:] == ["kafka-1", "kafka-2", "kafka-3"]
+    assert commandes[1:] == ["TRUNCATE paytanja.transactions_par_carte"]
+
+
+def test_cassandra_injoignable_rien_n_est_efface(projet, monkeypatch):
+    dossier, commandes = projet
+    monkeypatch.setattr("builtins.input", lambda _: "oui")
+
+    def injoignable():
+        raise SystemExit("Cassandra ne répond pas")
+    monkeypatch.setattr(reset, "ouvrir_cassandra", injoignable)
+    with pytest.raises(SystemExit, match="Cassandra"):
+        reset.main()
+    assert (dossier / "checkpoints" / "historique").exists() and not commandes
 
 
 def test_refuse_sans_confirmation_ou_si_la_detection_tourne(projet, monkeypatch):

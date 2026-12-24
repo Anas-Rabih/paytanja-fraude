@@ -62,7 +62,7 @@ test-reprise-detection: install ## kill -9 de la détection pendant un envoi
 test: install                 ## Tests sans Docker
 	$(PY) -m pytest -q
 
-reset: install                ## Effacer Kafka, checkpoint et warehouse (demande confirmation)
+reset: install                ## Effacer Kafka, checkpoints, warehouse et table Cassandra (demande confirmation)
 	$(PY) -m streaming.reset
 
 down:                         ## Tout arrêter (efface Kafka et Cassandra : faire ensuite make reset)
