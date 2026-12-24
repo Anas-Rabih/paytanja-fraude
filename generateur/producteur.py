@@ -13,6 +13,7 @@ BOOTSTRAP = os.getenv("KAFKA_BOOTSTRAP", "localhost:9092,localhost:9094,localhos
 TOPIC = "transactions"
 
 CONFIG = {
+    "broker.address.family": "v4",  # Docker publie sur 127.0.0.1 ; « localhost » tente d'abord IPv6
     "acks": "all",                 # attendre les répliques synchronisées (min.insync.replicas=2)
     "enable.idempotence": True,    # pas de doublon lors des réessais internes
     "compression.type": "zstd",
