@@ -8,19 +8,11 @@ import pytest
 from generateur import amorcage
 from generateur.simulation import creer_cartes
 from streaming import bronze
-from streaming.session import creer_session
-
-
-@pytest.fixture(scope="module")
-def spark(tmp_path_factory):
-    session = creer_session("tests", tmp_path_factory.mktemp("lakehouse"))
-    yield session
-    session.stop()
 
 
 @pytest.fixture(autouse=True)
 def tables(spark):
-    for table in (bronze.TABLE, bronze.REJETS):
+    for table in (bronze.TABLE, bronze.REJETS, bronze.ALERTES):
         spark.sql(f"DROP TABLE IF EXISTS {table} PURGE")
     bronze.creer_tables(spark)
 
@@ -66,6 +58,19 @@ def test_doublons_dans_le_lot_et_rejeu(spark):
         bronze.enregistrer_rejets(rejets)
     assert sorted(l.tx_id for l in spark.table(bronze.TABLE).collect()) == ["a", "b"]
     assert spark.table(bronze.REJETS).count() == 1
+
+
+def test_alertes_une_ligne_par_transaction_et_regle(spark):
+    def alerte(tx_id, regle):
+        return json.dumps({"tx_id": tx_id, "carte_id": "C0001", "regle": regle, "score": 0.5,
+                           "ts": "2026-12-24T10:00:00.000Z"})
+
+    lot = messages(spark, alerte("a", "montant"), alerte("a", "rafale"), alerte("a", "rafale"), "invalide")
+    valides, _ = bronze.separer(lot, bronze.SCHEMA_ALERTES, bronze.OBLIGATOIRES_ALERTES)
+    for _ in range(2):
+        bronze.fusionner(valides, bronze.ALERTES, ("tx_id", "regle"))
+    lignes = spark.table(bronze.ALERTES).collect()
+    assert sorted((l.tx_id, l.regle) for l in lignes) == [("a", "montant"), ("a", "rafale")]
 
 
 def test_lot_a_cheval_sur_minuit(spark):

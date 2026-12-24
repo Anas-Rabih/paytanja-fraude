@@ -1,0 +1,46 @@
+"""make reset sur des dossiers temporaires, sans toucher à Docker."""
+import subprocess
+import sys
+
+import pytest
+
+from streaming import reset
+
+
+@pytest.fixture
+def projet(tmp_path, monkeypatch):
+    for nom in ("historique", "historique_alertes", "detection_montant", "detection_rafale"):
+        (tmp_path / "checkpoints" / nom).mkdir(parents=True)
+    (tmp_path / "lakehouse").mkdir()
+    for constante, chemin in {"CHECKPOINTS": "checkpoints", "WAREHOUSE": "lakehouse",
+                              "VERROU_BRONZE": "b", "VERROU_DETECTION": "d"}.items():
+        monkeypatch.setattr(reset, constante, tmp_path / chemin)
+    commandes = []
+    monkeypatch.setattr(reset.subprocess, "run", lambda c, **_: commandes.append(c))
+    return tmp_path, commandes
+
+
+def test_efface_tous_les_checkpoints(projet, monkeypatch):
+    dossier, commandes = projet
+    monkeypatch.setattr("builtins.input", lambda _: "oui")
+    reset.main()
+    assert not (dossier / "checkpoints").exists() and not (dossier / "lakehouse").exists()
+    assert commandes[0][-3:] == ["kafka-1", "kafka-2", "kafka-3"]
+
+
+def test_refuse_sans_confirmation_ou_si_la_detection_tourne(projet, monkeypatch):
+    dossier, commandes = projet
+    monkeypatch.setattr("builtins.input", lambda _: "non")
+    with pytest.raises(SystemExit):
+        reset.main()
+    monkeypatch.setattr("builtins.input", lambda _: "oui")
+    # un verrou fcntl ne bloque que les autres processus
+    autre = subprocess.Popen(
+        [sys.executable, "-c", "import fcntl,sys; f=open(sys.argv[1],'a'); fcntl.lockf(f,fcntl.LOCK_EX);"
+         "print('pris',flush=True); sys.stdin.read()", str(dossier / "d")],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    autre.stdout.readline()
+    with pytest.raises(SystemExit, match="détection"):
+        reset.main()
+    autre.communicate()
+    assert (dossier / "checkpoints" / "detection_rafale").exists() and not commandes

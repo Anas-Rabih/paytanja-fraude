@@ -13,7 +13,7 @@ from pyspark.sql import functions as F
 
 from generateur.simulation import Simulateur
 from streaming import bronze
-from streaming.session import creer_session, verrouiller_bronze
+from streaming.session import VERROU_BRONZE, creer_session, verrouiller
 
 NB_JOURS = 3
 HEURE_DEBUT = 10  # UTC
@@ -58,7 +58,7 @@ def amorcer(spark, aujourd_hui, duree=DUREE_S):
 
 def main():
     spark = creer_session("paytanja-amorcage")
-    verrou = verrouiller_bronze(spark)
+    verrou = verrouiller(spark, VERROU_BRONZE)
     amorcer(spark, datetime.now(timezone.utc).date())
     spark.stop()
     del verrou

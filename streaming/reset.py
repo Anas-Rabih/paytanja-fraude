@@ -1,18 +1,19 @@
-"""Efface ensemble checkpoint, warehouse et Kafka. Effacer l'un sans les autres
+"""Efface ensemble tous les checkpoints (historique et détection), warehouse et Kafka. Effacer l'un sans les autres
 ferait perdre des messages : le checkpoint retient les offsets déjà lus."""
 import fcntl
 import shutil
 import subprocess
 
-from streaming.session import CHECKPOINTS, RACINE, VERROU, WAREHOUSE
+from streaming.session import CHECKPOINTS, RACINE, VERROU_BRONZE, VERROU_DETECTION, WAREHOUSE
 
 
 def main():
-    with open(VERROU, "a") as f:
+    with open(VERROU_BRONZE, "a") as bronze, open(VERROU_DETECTION, "a") as detection:
         try:
-            fcntl.lockf(f, fcntl.LOCK_EX | fcntl.LOCK_NB)  # même verrou que la JVM de Spark
+            for f in (bronze, detection):
+                fcntl.lockf(f, fcntl.LOCK_EX | fcntl.LOCK_NB)  # même verrou que la JVM de Spark
         except OSError:
-            raise SystemExit("Un programme écrit dans Bronze : l'arrêter avant le reset.")
+            raise SystemExit("L'historique, l'amorçage ou la détection tourne : l'arrêter avant le reset.")
         print(f"Seront effacés définitivement :\n  - {CHECKPOINTS}\n  - {WAREHOUSE}"
               "\n  - les 3 conteneurs Kafka et tous leurs messages")
         try:
