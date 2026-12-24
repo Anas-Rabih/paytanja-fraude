@@ -1,7 +1,7 @@
 PY := .venv/bin/python
 TOPICS := docker exec kafka-1 /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka-1:19092
 
-.PHONY: install up topics describe generer lire historique amorcer moyenne detection alertes latence verifier test test-reprise test-reprise-detection reset down
+.PHONY: install up topics schema describe generer lire historique amorcer moyenne detection alertes latence verifier test test-reprise test-reprise-detection reset down
 
 install: .venv/.ok            ## Environnement Python
 .venv/.ok: requirements.txt
@@ -9,13 +9,16 @@ install: .venv/.ok            ## Environnement Python
 	.venv/bin/pip install -q -r requirements.txt
 	touch $@
 
-up: install                   ## Tout démarrer (Kafka, Cassandra, topics)
+up: install                   ## Tout démarrer (Kafka, Cassandra, topics, table)
 	docker compose --profile kafka --profile cassandra up -d --wait --wait-timeout 420
-	$(MAKE) topics
+	$(MAKE) topics schema
 
 topics:                       ## Créer les topics (relançable)
 	$(TOPICS) --create --if-not-exists --topic transactions --partitions 6 --replication-factor 3 --config min.insync.replicas=2
 	$(TOPICS) --create --if-not-exists --topic alertes --partitions 6 --replication-factor 3 --config min.insync.replicas=2
+
+schema:                       ## Créer la table Cassandra (relançable)
+	docker exec -i cassandra-1 cqlsh < cassandra/schema.cql
 
 describe:                     ## Leaders, répliques et ISR
 	$(TOPICS) --describe --topic transactions
