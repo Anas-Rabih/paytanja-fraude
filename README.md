@@ -4,6 +4,8 @@ Mini-projet Big Data (Pr. H. Zili). Données entièrement générées.
 
 **État :** étape 1 sur 6 (cluster, topics, générateur). Détection, Cassandra, Iceberg et Airflow à venir.
 
+**Référence :** [cahier des charges](docs/cahier-des-charges.md) (exigences, architecture, planning, risques).
+
 ## Démarrer
 
 Prérequis : Docker avec Compose v2, Python 3.12, `make`.

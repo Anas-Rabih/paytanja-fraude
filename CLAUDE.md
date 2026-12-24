@@ -3,6 +3,7 @@
 Mini-projet Big Data (Pr. H. Zili), en binôme (Anas, Oussama). Rendu avant le 10 janvier 2027.
 Énoncé : https://hzili.notion.site/mini-projet-paytanja
 Cours : https://hzili.notion.site/big-data-clusters-distribues
+Cahier des charges : [docs/cahier-des-charges.md](docs/cahier-des-charges.md)
 
 ## Règles de travail
 
