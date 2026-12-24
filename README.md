@@ -2,20 +2,25 @@
 
 Mini-projet Big Data (Pr. H. Zili). Données entièrement générées.
 
-**État :** étape 1 sur 6 (cluster, topics, générateur). Détection, Cassandra, Iceberg et Airflow à venir.
+**État :** étape 2 sur 6 (cluster, générateur, historique Iceberg Bronze). Détection, Cassandra et Airflow à venir.
 
 **Référence :** [cahier des charges](docs/cahier-des-charges.md) (exigences, architecture, planning, risques).
 
 ## Démarrer
 
-Prérequis : Docker avec Compose v2, Python 3.12, `make`.
+Prérequis : Docker avec Compose v2, Python 3.12, `make`, Java 17 ou 21 (désigné par `JAVA_HOME`). Le premier lancement de Spark télécharge ses connecteurs.
 
 ```bash
 make up        # Kafka (3 brokers), Cassandra (1 nœud), topics
+make amorcer   # 3 jours passés dans Bronze, historique arrêté
+make historique  # Kafka vers Iceberg Bronze, dans son propre terminal
 make generer   # envoie les paiements, Ctrl+C pour arrêter
 make lire      # dans un autre terminal : affiche 10 messages
 make describe  # leaders, répliques, ISR
+make verifier  # compare Bronze à Kafka, une fois le topic rattrapé
 make test      # tests, sans Docker
+make test-reprise  # kill -9 pendant un envoi, avec les conteneurs
+make reset     # efface Kafka, checkpoint et warehouse, après confirmation
 make down      # arrête tout et efface les données des conteneurs
 ```
 
@@ -31,11 +36,42 @@ make down      # arrête tout et efface les données des conteneurs
 
 `fraude_injectee` vaut `null`, `montant` ou `rafale`. Il sert à l'évaluation, jamais aux règles.
 
+## Choix de l'étape 2
+
+Versions : PySpark 4.1.4, connecteur Kafka 4.1.4, Iceberg 1.12.0.
+
+| Choix | Raison |
+|---|---|
+| `MERGE` sur `tx_id` après `dropDuplicates` | Spark rejoue un lot interrompu : le `MERGE` ignore ce qui est déjà écrit. Il ne dédoublonne pas sa propre source, d'où `dropDuplicates` |
+| Filtre sur les jours du lot, table partitionnée par `days(ts)` | Le `MERGE` n'ouvre que les fichiers de ces jours |
+| Partition, offset et horodatage Kafka dans Bronze | Remonter d'une ligne à son message ; ils sont `NULL` pour l'amorçage |
+| Table `transactions_rejets` | Garde et compte les JSON invalides ; décompte exact même après un rejeu |
+| Verrou tenu par la JVM | Un seul programme écrit dans Bronze ; libéré même après `kill -9` |
+| Identifiant du topic gardé avec le checkpoint | Refuse de reprendre sur un topic recréé, ce qui sauterait des messages sans erreur |
+| Amorçage écrit dans Bronze, sans Kafka | Des paiements anciens ne doivent pas déclencher d'alertes |
+
+### Test de reprise (24/12/2026, vrais conteneurs, table amorcée de 450 000 lignes)
+
+`make test-reprise` tue Python et la JVM avec `kill -9` deux fois pendant un envoi : au milieu d'un lot, puis après le commit Iceberg mais avant la validation du checkpoint. Il envoie aussi 20 doublons et 5 JSON invalides.
+
+| Mesure (cumul de deux exécutions) | Kafka | Bronze |
+|---|---|---|
+| Messages valides | 7 084 | |
+| `tx_id` distincts | 7 044 | 7 044 |
+| JSON invalides | 10 | 10 |
+| `tx_id` manquants / en double | | 0 / 0 |
+
 ## Limites connues
 
-- L'idempotence ne couvre pas une relance du générateur : c'est le `MERGE` sur `tx_id` qui protégera l'historique.
-- `make down` efface les données Kafka. Pour tester une panne, utiliser `docker stop kafka-3`.
+- Un lot toutes les 30 s crée beaucoup de petits fichiers Iceberg : un compactage sera nécessaire sur la durée.
+- Un `kill -9` peut laisser des fichiers orphelins, invisibles des lectures mais présents sur le disque.
+- Le filtre par jour suppose qu'un même `tx_id` garde toujours le même `ts`, ce que garantit le générateur.
+- L'amorçage contient des fraudes injectées qui n'ont déclenché aucune alerte : le calcul de la moyenne Gold devra en tenir compte.
+- `make test-reprise` ajoute ses messages, doublons et JSON invalides compris, au topic courant.
+
+- L'idempotence ne couvre pas une relance du générateur : les nouveaux `tx_id` sont de nouveaux paiements. Un message envoyé deux fois est éliminé par le `MERGE`.
+- `make down` efface les données Kafka : faire ensuite `make reset`, sinon l'historique refuse de redémarrer. Pour tester une panne, utiliser `docker stop kafka-3`.
 
 ## Usage d'assistants IA
 
-Le cahier des charges et le code de l'étape 1 ont été rédigés avec Claude (Anthropic), à partir du cours. À compléter par le binôme : relecture, tests et modifications.
+Le cahier des charges et le code des étapes 1 et 2 ont été rédigés avec Claude (Anthropic), à partir du cours. À compléter par le binôme : relecture, tests et modifications.

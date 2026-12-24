@@ -32,7 +32,7 @@ Spark 4.1.x, Iceberg 1.12.0 (`iceberg-spark-runtime-4.1_2.13`), Kafka 4.4.0, Cas
 ## Étapes
 
 1. [x] Docker, topics, générateur (validée le 24/12/2026 avec les vrais conteneurs, panne d'un broker comprise)
-2. [ ] Kafka -> Spark -> Iceberg Bronze, amorçage de l'historique
+2. [x] Kafka -> Spark -> Iceberg Bronze, amorçage de l'historique (validée le 24/12/2026, deux `kill -9` compris)
 3. [ ] Règles et topic `alertes`, latence p95 < 5 s
 4. [ ] Cassandra, test d'arrêt brutal sans perte ni doublon
 5. [ ] DAG Airflow, contrôle qualité bloquant, Gold
@@ -40,4 +40,4 @@ Spark 4.1.x, Iceberg 1.12.0 (`iceberg-spark-runtime-4.1_2.13`), Kafka 4.4.0, Cas
 
 ## Commandes
 
-`make up`, `make generer`, `make lire`, `make describe`, `make test`, `make down`
+`make up`, `make amorcer`, `make historique`, `make generer`, `make verifier`, `make lire`, `make describe`, `make test`, `make test-reprise`, `make reset`, `make down`
