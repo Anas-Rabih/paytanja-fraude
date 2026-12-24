@@ -1,7 +1,7 @@
 PY := .venv/bin/python
 TOPICS := docker exec kafka-1 /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka-1:19092
 
-.PHONY: install up topics describe generer lire historique amorcer moyenne detection alertes latence verifier test test-reprise reset down
+.PHONY: install up topics describe generer lire historique amorcer moyenne detection alertes latence verifier test test-reprise test-reprise-detection reset down
 
 install: .venv/.ok            ## Environnement Python
 .venv/.ok: requirements.txt
@@ -49,6 +49,9 @@ verifier: install             ## Comparer Bronze à Kafka
 
 test-reprise: install         ## Arrêts brutaux pendant un envoi (conteneurs démarrés)
 	$(PY) -m tests.reprise
+
+test-reprise-detection: install ## kill -9 de la détection pendant un envoi
+	$(PY) -m tests.reprise_detection
 
 test: install                 ## Tests sans Docker
 	$(PY) -m pytest -q
