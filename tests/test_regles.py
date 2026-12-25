@@ -1,6 +1,6 @@
 """Règles de détection avec un vrai Spark, sans Kafka."""
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
@@ -161,7 +161,7 @@ def test_montant_juste_sous_et_juste_au_dessus(spark):
 def test_moyennes_rechargees_seulement_si_la_table_change(spark):
     def ecrire(valeur):
         moyenne_carte.ecrire(spark, moyenne_carte.calculer(spark.createDataFrame(
-            [("A", Decimal(valeur))], "carte_id STRING, montant DECIMAL(12,2)")))
+            [("A", Decimal(valeur))], "carte_id STRING, montant DECIMAL(12,2)")), date(2026, 12, 24))
 
     ecrire(100)
     m = Moyennes()

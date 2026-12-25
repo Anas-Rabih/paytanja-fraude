@@ -10,7 +10,7 @@ import time
 from confluent_kafka import Producer
 
 from generateur.producteur import BOOTSTRAP, CONFIG
-from jobs.moyenne_carte import TABLE as TABLE_MOYENNES
+from jobs import moyenne_carte
 from streaming import cassandra, regles
 from streaming.kafka import ALERTES, TRANSACTIONS, checkpoint, lire_topic, verifier_topic
 from streaming.session import VERROU_DETECTION, attendre_arret, creer_session, verrouiller
@@ -32,11 +32,11 @@ class Moyennes:
             self.prochaine_verification = time.monotonic() + VERIFICATION_S
             # Chaque commit Iceberg crée un snapshot : son numéro suffit à voir un changement
             version = spark.sql(
-                f"SELECT snapshot_id FROM {TABLE_MOYENNES}.refs WHERE name = 'main'").first()[0]
+                f"SELECT snapshot_id FROM {moyenne_carte.TABLE}.refs WHERE name = 'main'").first()[0]
             if version != self.version:
                 if self.table is not None:
                     self.table.unpersist(True)  # avant la relecture, sinon Spark rend l'ancien cache
-                self.table = spark.table(TABLE_MOYENNES).select("carte_id", "moyenne").persist()
+                self.table = moyenne_carte.derniere(spark).select("carte_id", "moyenne").persist()
                 print(f"moyennes chargées : {self.table.count()} cartes", flush=True)
                 self.version = version
         return self.table
@@ -114,7 +114,7 @@ def main():
     # En mode update, un lot sans donnée ne sert qu'à nettoyer l'état : le lot suivant le fera
     spark.conf.set("spark.sql.streaming.noDataMicroBatches.enabled", "false")
     verrou = verrouiller(spark, VERROU_DETECTION)  # à garder jusqu'à la fin
-    if not spark.catalog.tableExists(TABLE_MOYENNES) or spark.table(TABLE_MOYENNES).isEmpty():
+    if not spark.catalog.tableExists(moyenne_carte.TABLE) or moyenne_carte.derniere(spark).isEmpty():
         raise SystemExit("Moyennes absentes : lancer make moyenne d'abord.")
 
     session = cassandra.connecter_ou_quitter()

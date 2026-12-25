@@ -17,7 +17,7 @@ from confluent_kafka import Producer, TopicPartition
 
 from generateur import simulation
 from generateur.producteur import BOOTSTRAP, CONFIG, envoyer
-from jobs.moyenne_carte import TABLE as TABLE_MOYENNES
+from jobs import moyenne_carte
 from streaming.kafka import ALERTES, TRANSACTIONS, bornes, consommateur
 from streaming.regles import AVANCE_MAX_S
 from streaming.session import creer_session
@@ -102,7 +102,7 @@ def main():
         outils.arreter(detection)
 
     spark = creer_session("paytanja-test-reprise-detection", memoire="1g")
-    moyennes = {l.carte_id: float(l.moyenne) for l in spark.table(TABLE_MOYENNES).collect()}
+    moyennes = {l.carte_id: float(l.moyenne) for l in moyenne_carte.derniere(spark).collect()}
     spark.stop()
     attendues = alertes_attendues(moyennes, debut)
     recues = Counter()
