@@ -11,7 +11,7 @@ from confluent_kafka import Producer
 
 from generateur.producteur import BOOTSTRAP, CONFIG
 from jobs import moyenne_carte
-from streaming import cassandra, regles
+from streaming import activite, cassandra, regles
 from streaming.kafka import ALERTES, TRANSACTIONS, checkpoint, lire_topic, verifier_topic
 from streaming.session import VERROU_DETECTION, attendre_arret, creer_session, verrouiller
 
@@ -141,7 +141,7 @@ def main():
     demarrer_cassandra(spark, session)
     print("Détection démarrée, un lot par seconde. Ctrl+C pour arrêter.", flush=True)
     attendre_arret(spark, essentielles=[f"detection_{r}" for r in requetes],
-                   relancer=lambda: relancer_cassandra(spark, session))
+                   relancer=lambda: relancer_cassandra(spark, session), battre=activite.enregistreur())
     del verrou
 
 

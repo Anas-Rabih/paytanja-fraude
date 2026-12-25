@@ -80,11 +80,12 @@ def verrouiller(spark, chemin):
     return canal, verrou
 
 
-def attendre_arret(spark, essentielles=(), relancer=None):
+def attendre_arret(spark, essentielles=(), relancer=None, battre=lambda: None):
     """Laisse tourner les requêtes jusqu'à Ctrl+C. Si l'une échoue, l'erreur arrête tout.
 
     Exception : si relancer est donné et que les requêtes essentielles tournent encore,
     relancer() est appelée toutes les 5 s jusqu'à ce qu'elle retourne True.
+    battre() est appelée environ chaque seconde, tant que l'arrêt n'est pas demandé.
     """
     def essentielles_actives():
         return set(essentielles) <= {q.name for q in spark.streams.active}
@@ -94,6 +95,7 @@ def attendre_arret(spark, essentielles=(), relancer=None):
     for s in (signal.SIGINT, signal.SIGTERM):
         signal.signal(s, lambda *_: demande.update(arret=True))
     while not demande["arret"]:
+        battre()
         try:
             if spark.streams.awaitAnyTermination(1):
                 break
