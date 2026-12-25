@@ -257,7 +257,13 @@ Latence mesurée sur 6 300 s du même flux, avec l'historique et Cassandra actif
 | rafale | 919 | 1,26 s | 1,82 s | 7,01 s |
 | toutes | 1 156 | 1,25 s | **1,81 s** | **7,36 s** |
 
-L'objectif p95 < 5 s est atteint. **Le maximum, lui, dépasse 5 s**, pour les deux règles : le délai de 5 s n'est donc pas garanti pour chaque alerte. La cause de ces retards n'a pas été recherchée.
+L'objectif p95 < 5 s est atteint. **Le maximum, lui, dépasse 5 s**, pour les deux règles : le délai de 5 s n'est donc pas garanti pour chaque alerte.
+
+Cause des alertes à plus de 5 s, cherchée après coup dans les heures Kafka, Cassandra, Iceberg et le journal du système :
+
+- **Constat :** sur tout le flux, 7 alertes sur 1 362 dépassent 5 s, en deux épisodes : une à 17:26:55 UTC (12,5 s, avant le début de `make latence`) et six de 17:29:28 à 17:29:31. Ensuite, le maximum est de 2,2 s sur 1 255 alertes.
+- **Prouvé :** toute la machine a ralenti, car l'écriture Cassandra et le générateur ont pris du retard aux mêmes instants. Les moyennes n'ont pas changé pendant le flux, et les 241 écritures de l'historique, toutes les 30 s, ne coïncident pas avec ces deux seuls épisodes.
+- **Hypothèse :** Chrome aurait pris le processeur ou la mémoire. Il se ferme à 17:26:57, puis tourne de 17:28:59 à 17:29:31, mais ni la charge ni le swap n'étaient enregistrés, et les lots Spark de ces minutes sont déjà purgés des checkpoints.
 
 ### Analyse critique
 
