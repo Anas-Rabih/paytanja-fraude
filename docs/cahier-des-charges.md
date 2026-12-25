@@ -61,7 +61,7 @@ La détection relit la moyenne par carte dans `foreachBatch`, donc la mise à jo
 | Catalogue Iceberg | `hadoop`, chemin absolu, un seul programme par table | Condition posée au chapitre 4 |
 | Table Cassandra | `PRIMARY KEY ((carte_id), ts, tx_id)`, `ts DESC`, TTL 7 jours | Environ 24 000 lignes par carte : partition petite et bornée |
 | Cohérence | TP : RF 1, `ONE`. Production : RF 3, `LOCAL_QUORUM` en lecture et écriture | 2 + 2 > 3, avec un nœud en panne toléré |
-| Gold | `overwritePartitions()` par jour | Relance sans doublon |
+| Gold | `overwrite` filtré sur le jour | Relance sans doublon ; `overwritePartitions()` n'effacerait rien si le jour devient vide |
 
 ### Structure du dépôt
 

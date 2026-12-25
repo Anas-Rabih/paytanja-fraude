@@ -2,7 +2,7 @@
 
 Mini-projet Big Data (Pr. H. Zili). Données entièrement générées.
 
-**État :** étape 4 sur 6 (cluster, générateur, historique Iceberg Bronze, détection, Cassandra). Airflow à venir.
+**État :** étape 5 sur 6 (cluster, générateur, historique Iceberg Bronze, détection, Cassandra, traitement quotidien Airflow). Évaluation à venir.
 
 **Référence :** [cahier des charges](docs/cahier-des-charges.md) (exigences, architecture, planning, risques).
 
@@ -13,17 +13,22 @@ Prérequis : Docker avec Compose v2, Python 3.12, `make`, Java 17 ou 21 (désign
 ```bash
 make up        # Kafka (3 brokers), Cassandra (1 nœud), topics, table ; relançable
 make amorcer   # 3 jours passés dans Bronze, historique arrêté
-make moyenne   # moyenne par carte, de Bronze vers Gold
+make moyenne   # traite les jours passés pas encore traités, jusqu'à la moyenne par carte
 make historique  # Kafka vers Iceberg Bronze, dans son propre terminal
 make detection   # les deux règles vers le topic alertes, et Cassandra, dans son propre terminal
 make generer   # envoie les paiements, Ctrl+C pour arrêter
 make alertes   # affiche 10 alertes
 make carte CARTE=C0042  # ses 20 dernières transactions et le temps de réponse
 make latence   # p50, p95 et max des alertes sur 5 min de flux
+make batch DATE=2026-12-24  # un jour : Silver, contrôle qualité, Gold
+make kpi DATE=2026-12-24    # indicateurs par ville
+make demo-qualite  # une donnée invalide bloque Gold, dans un warehouse temporaire
+make airflow   # Airflow sur http://127.0.0.1:8080, Ctrl+C pour arrêter
 make lire      # dans un autre terminal : affiche 10 messages
 make describe  # leaders, répliques, ISR
 make verifier  # compare Bronze à Kafka, une fois le topic rattrapé
 make test      # tests, sans Docker
+make test-airflow  # tests du DAG, avec le Python d'Airflow
 make test-reprise  # kill -9 pendant un envoi, avec les conteneurs
 make test-reprise-detection  # kill -9 de la détection pendant un envoi
 make test-reprise-cassandra  # kill -9 pendant l'écriture vers Cassandra
@@ -154,7 +159,62 @@ Latence des alertes avec Cassandra et l'historique actifs, `make latence` sur 5 
 
 Objectif p95 < 5 s atteint. Avec 18 alertes seulement, le p95 est égal au maximum : l'écart avec les 1,71 s de l'étape 3 n'est pas significatif.
 
+## Choix de l'étape 5
+
+DAG `pipeline_paytanja`, chaque nuit à 00:30 UTC pour la veille : `silver` → `controle_qualite` → `gold_kpi` → `gold_moyenne_carte`.
+
+| Choix | Raison |
+|---|---|
+| Airflow 3.3.2 dans `.venv-airflow`, avec ses contraintes officielles | Ses dépendances ne se mélangent pas à celles de Spark |
+| Chaque tâche lance `.venv/bin/python -m jobs.… {{ ds }}` | Airflow planifie, il ne calcule rien. `make batch` lance les mêmes fonctions sans lui |
+| `CronDataIntervalTimetable` | `ds` est le début de l'intervalle, donc la veille. Avec `@daily`, Airflow 3 donne le jour du lancement ; un test montre les deux |
+| Silver dédoublonne sur tous les champs, pas sur `tx_id` seul | Deux lignes de même `tx_id` mais de contenu différent restent visibles : le contrôle les refuse |
+| Contrôle avec `retries=0` | Les mêmes données donneraient le même refus |
+| Les programmes Gold revérifient le jour avant d'écrire | Le blocage tient aussi sans Airflow, ou si Silver change après le contrôle |
+| Alertes ramenées à une ligne par transaction avant la jointure | Une transaction signalée par les deux règles compte une fois dans le nombre et le montant |
+| `overwrite(jour = …)` | `overwritePartitions()` n'efface rien quand le jour devient vide |
+| Un verrou commun à Silver et Gold, tâches à la suite | Un seul programme écrit à la fois ; une seule JVM en mémoire |
+| Moyenne par jour, sur 7 jours, sans les jours refusés par le contrôle | La détection lit le jour le plus récent : relancer un ancien jour ne change pas ses seuils |
+| Composants lancés par `airflow/lancer.sh`, pas `airflow standalone` | `standalone` ouvre un serveur de journaux sur toutes les interfaces (port 8793) et un triggerer inutile ici |
+
+Contrôles : volume non nul, `tx_id` uniques, montants > 0, villes connues, 8 champs obligatoires présents.
+
+Airflow : utilisateur `admin`, mot de passe généré au premier lancement dans `.airflow/simple_auth_manager_passwords.json.generated`, ignoré par git. Le DAG est en pause au départ. L'activer lance aussitôt le dernier jour terminé, puis un jour par nuit si Airflow tourne. Pour un lancement à la main, choisir comme *logical date* le jour à traiter : la valeur par défaut est aujourd'hui, un jour incomplet.
+
+### Résultats (25/12/2026, données réelles du projet)
+
+| Test | Résultat |
+|---|---|
+| DAG activé le 25/12 | `ds` = 2026-12-24, 4 tâches réussies en 1 min 03 s |
+| Même jour relancé avec `make batch` | Gold identique : 6 lignes d'indicateurs, 500 moyennes |
+| Indicateurs recalculés directement depuis Bronze | identiques |
+| Montant négatif, vrai moteur Airflow, warehouse temporaire | contrôle `failed`, les deux tâches Gold `upstream_failed`, Gold non créé |
+
+Le 24/12 : 49 200 transactions, 219 alertes montant et 499 alertes rafale, sur 717 transactions distinctes.
+
+### Mémoire
+
+Machine de 16 Go, dont 13,3 Go visibles par Linux, avec deux navigateurs ouverts et sans streaming.
+
+| Élément | Mémoire |
+|---|---|
+| Kafka, 3 brokers | 0,8 Go |
+| Cassandra | 0,4 Go (une partie peut être dans le swap) |
+| Airflow au repos | 0,5 Go |
+| Une tâche du DAG | 1,2 Go au plus |
+| **Reste disponible, Airflow au repos** | **2,1 Go** |
+| **Reste disponible, au minimum pendant le DAG** | **0,85 Go** |
+
+Le swap de 8 Go était plein pendant la mesure. Fermer les navigateurs avant de lancer aussi l'historique et la détection.
+
 ## Limites connues
+
+- Un paiement arrivé dans Bronze après 00:30 n'est pas dans le Gold de la veille : relancer `make batch` pour ce jour.
+- Le contrôle est tout ou rien : une seule ligne invalide bloque la journée. Silver garde ce jour refusé ; ses lecteurs doivent en tenir compte.
+- `tx_id` est contrôlé à l'intérieur d'un jour, pas entre deux jours.
+- Relancer un ancien jour ne recalcule pas les moyennes des jours suivants.
+- Airflow ne traite la nuit que s'il tourne. Avec `catchup=False`, il ne rattrape que le dernier jour manqué ; les autres se lancent avec `make batch`.
+- Le fonctionnement simultané d'Airflow, de l'historique et de la détection n'a pas été mesuré.
 
 - Avec un seul nœud et RF 1, une panne de Cassandra rend les lectures impossibles et la perte du disque efface la table. Elle se reconstruit depuis Kafka, qui garde 7 jours.
 - Le TTL part de l'écriture, pas de `ts` : une transaction relue depuis Kafka reste 7 jours de plus.
@@ -176,4 +236,4 @@ Objectif p95 < 5 s atteint. Avec 18 alertes seulement, le p95 est égal au maxim
 
 ## Usage d'assistants IA
 
-Le cahier des charges et le code des étapes 1 à 4 ont été rédigés avec Claude (Anthropic), à partir du cours. À compléter par le binôme : relecture, tests et modifications.
+Le cahier des charges et le code des étapes 1 à 5 ont été rédigés avec Claude (Anthropic), à partir du cours. À compléter par le binôme : relecture, tests et modifications.
