@@ -249,7 +249,15 @@ Sensibilité ([capture](docs/captures/34-evaluation-sensibilite.png)), réglage 
 
 Contrôle : les alertes recalculées sont identiques aux alertes envoyées, pour les deux règles.
 
-Latence sur 1 h 45 du même flux ([capture](docs/captures/31-latence-2h.png)) : 1 156 alertes, p50 de 1,25 s, **p95 de 1,81 s**, maximum de 7,36 s. L'objectif p95 < 5 s est atteint, mais quelques alertes ont dépassé 5 s.
+Latence mesurée sur 6 300 s du même flux, avec l'historique et Cassandra actifs ([capture](docs/captures/31-latence-2h.png)) :
+
+| Règle | Alertes | p50 | p95 | max |
+|---|---|---|---|---|
+| montant | 237 | 1,15 s | 1,73 s | 7,36 s |
+| rafale | 919 | 1,26 s | 1,82 s | 7,01 s |
+| toutes | 1 156 | 1,25 s | **1,81 s** | **7,36 s** |
+
+L'objectif p95 < 5 s est atteint. **Le maximum, lui, dépasse 5 s**, pour les deux règles : le délai de 5 s n'est donc pas garanti pour chaque alerte. La cause de ces retards n'a pas été recherchée.
 
 ### Analyse critique
 

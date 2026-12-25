@@ -41,7 +41,8 @@ Spark 4.1.x, Iceberg 1.12.0 (`iceberg-spark-runtime-4.1_2.13`), Kafka 4.4.0, Cas
 4. [x] Cassandra, test d'arrêt brutal sans perte ni doublon (validée le 24/12/2026 : 0 carte différente sur 500, p95 des alertes de 1,78 s)
 5. [x] DAG Airflow, contrôle qualité bloquant, Gold (validée le 25/12/2026 : lancement planifié avec `ds` = la veille, deux exécutions identiques, blocage vérifié dans Airflow)
    - La moyenne Gold doit aussi exclure les montants supérieurs à 10 fois la médiane de la carte, car l'amorçage contient des fraudes sans alerte. Ne jamais lire `fraude_injectee` pour cela.
-6. [ ] Précision, rappel, analyse critique (mesurés le 25/12/2026 sur 2 h de flux propre), puis rapport et bonus
+6. [x] Précision, rappel, analyse critique (validée le 25/12/2026 sur 2 h de flux propre : montant 85,5 % / 100 %, rafale 58,7 % / 65,5 %, 122 rafales détectées sur 122 ; latence p95 de 1,81 s, max de 7,36 s)
+7. [ ] Rapport et bonus
 
 ## Commandes
 
