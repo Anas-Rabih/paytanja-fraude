@@ -6,7 +6,7 @@ import shutil
 import subprocess
 
 from streaming import cassandra
-from streaming.session import CHECKPOINTS, RACINE, VERROU_BRONZE, VERROU_DETECTION, WAREHOUSE
+from streaming.session import CHECKPOINTS, RACINE, VERROU_BATCH, VERROU_BRONZE, VERROU_DETECTION, WAREHOUSE
 
 
 def ouvrir_cassandra():
@@ -17,12 +17,14 @@ def ouvrir_cassandra():
 
 
 def main():
-    with open(VERROU_BRONZE, "a") as bronze, open(VERROU_DETECTION, "a") as detection:
+    with (open(VERROU_BRONZE, "a") as bronze, open(VERROU_DETECTION, "a") as detection,
+          open(VERROU_BATCH, "a") as batch):
         try:
-            for f in (bronze, detection):
+            for f in (bronze, detection, batch):
                 fcntl.lockf(f, fcntl.LOCK_EX | fcntl.LOCK_NB)  # même verrou que la JVM de Spark
         except OSError:
-            raise SystemExit("L'historique, l'amorçage ou la détection tourne : l'arrêter avant le reset.")
+            raise SystemExit("L'historique, l'amorçage, la détection ou un traitement quotidien tourne : "
+                             "l'arrêter avant le reset.")
         session = ouvrir_cassandra()  # avant tout effacement : injoignable, on ne touche à rien
         print(f"Seront effacés définitivement :\n  - {CHECKPOINTS}\n  - {WAREHOUSE}"
               "\n  - les 3 conteneurs Kafka et tous leurs messages"

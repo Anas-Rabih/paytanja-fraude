@@ -17,6 +17,7 @@ WAREHOUSE = RACINE / "lakehouse"
 CHECKPOINTS = RACINE / "checkpoints"
 VERROU_BRONZE = RACINE / ".bronze.verrou"
 VERROU_DETECTION = RACINE / ".detection.verrou"
+VERROU_BATCH = RACINE / ".batch.verrou"  # Silver et Gold
 
 CATALOGUE = "paytanja"
 RELANCE_S = 5
@@ -66,7 +67,7 @@ def creer_session(nom, warehouse=WAREHOUSE, memoire="2g", taches=6):
 
 def verrouiller(spark, chemin):
     """Garantit un seul programme à la fois : un seul écrit dans Bronze (condition du
-    catalogue hadoop), une seule détection utilise ses checkpoints.
+    catalogue hadoop), un seul dans Silver et Gold, une seule détection utilise ses checkpoints.
 
     Le verrou est pris par la JVM, car c'est elle qui écrit : si Python meurt seul,
     il reste tenu. Le système le libère à la mort de la JVM, même après kill -9.

@@ -14,7 +14,7 @@ def projet(tmp_path, monkeypatch):
         (tmp_path / "checkpoints" / nom).mkdir(parents=True)
     (tmp_path / "lakehouse").mkdir()
     for constante, chemin in {"CHECKPOINTS": "checkpoints", "WAREHOUSE": "lakehouse",
-                              "VERROU_BRONZE": "b", "VERROU_DETECTION": "d"}.items():
+                              "VERROU_BRONZE": "b", "VERROU_DETECTION": "d", "VERROU_BATCH": "q"}.items():
         monkeypatch.setattr(reset, constante, tmp_path / chemin)
     commandes = []
     monkeypatch.setattr(reset.subprocess, "run", lambda c, **_: commandes.append(c))
@@ -46,7 +46,8 @@ def test_cassandra_injoignable_rien_n_est_efface(projet, monkeypatch):
     assert (dossier / "checkpoints" / "historique").exists() and not commandes
 
 
-def test_refuse_sans_confirmation_ou_si_la_detection_tourne(projet, monkeypatch):
+@pytest.mark.parametrize("verrou", ["d", "q"])  # détection, traitement quotidien
+def test_refuse_sans_confirmation_ou_si_un_programme_tourne(projet, monkeypatch, verrou):
     dossier, commandes = projet
     monkeypatch.setattr("builtins.input", lambda _: "non")
     with pytest.raises(SystemExit):
@@ -55,7 +56,7 @@ def test_refuse_sans_confirmation_ou_si_la_detection_tourne(projet, monkeypatch)
     # un verrou fcntl ne bloque que les autres processus
     autre = subprocess.Popen(
         [sys.executable, "-c", "import fcntl,sys; f=open(sys.argv[1],'a'); fcntl.lockf(f,fcntl.LOCK_EX);"
-         "print('pris',flush=True); sys.stdin.read()", str(dossier / "d")],
+         "print('pris',flush=True); sys.stdin.read()", str(dossier / verrou)],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     autre.stdout.readline()
     with pytest.raises(SystemExit, match="détection"):
