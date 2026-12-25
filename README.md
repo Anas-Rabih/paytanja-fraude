@@ -2,7 +2,7 @@
 
 Mini-projet Big Data (Pr. H. Zili). Données entièrement générées.
 
-**État :** étape 5 sur 6 (cluster, générateur, historique Iceberg Bronze, détection, Cassandra, traitement quotidien Airflow). Le programme d'évaluation est prêt, la mesure reste à faire.
+**État :** socle complet, précision et rappel mesurés (cluster, générateur, historique Iceberg Bronze, détection, Cassandra, traitement quotidien Airflow). Restent le rapport et les bonus.
 
 **Référence :** [cahier des charges](docs/cahier-des-charges.md) (exigences, architecture, planning, risques).
 
@@ -225,7 +225,44 @@ Le swap de 8 Go était plein pendant la mesure. Fermer les navigateurs avant de 
 | Moyennes du dernier jour avant celui évalué | Ce sont celles que la détection lisait, pas celles que `make batch` calcule ensuite |
 | Contrôle final | La règle actuelle recalculée doit redonner exactement les alertes envoyées ; tout écart est affiché |
 
-Résultats : à mesurer sur un flux propre.
+### Résultats (25/12/2026, flux propre de 2 h)
+
+150 971 paiements, tous retrouvés dans Bronze sans doublon ([capture](docs/captures/32-verifier-mesure.png)). Intervalles de confiance à 95 % entre crochets ([capture](docs/captures/33-evaluation-regles.png)).
+
+| Règle | Vrais positifs | Fausses alertes | Fraudes manquées | Précision | Rappel |
+|---|---|---|---|---|---|
+| montant | 230 | 39 | 0 | 85,5 % [80,8 ; 89,2] | 100 % [98,4 ; 100] |
+| rafale, par transaction | 642 | 451 | 338 | 58,7 % [55,8 ; 61,6] | 65,5 % [62,5 ; 68,4] |
+| rafale, par rafale | 122 | | 0 | | 100 % [96,9 ; 100] |
+
+Sensibilité ([capture](docs/captures/34-evaluation-sensibilite.png)), réglage en service en gras. Un seuil de 6 correspond à « plus de 5 ».
+
+| Réglage | Précision | Rappel | Rappel par rafale |
+|---|---|---|---|
+| montant, facteur 8 | 79,3 % | 100 % | |
+| **montant, facteur 10** | 85,5 % | 100 % | |
+| montant, facteur 12 | 89,5 % | 93,0 % | |
+| rafale, seuil 5 | 59,9 % | 78,2 % | 100 % |
+| **rafale, seuil 6** | 58,7 % | 65,5 % | 100 % |
+| rafale, seuil 7 | 57,8 % | 53,6 % | 100 % |
+| rafale, seuil 8 | 55,8 % | 41,9 % | 100 % |
+
+Contrôle : les alertes recalculées sont identiques aux alertes envoyées, pour les deux règles.
+
+Latence sur 1 h 45 du même flux ([capture](docs/captures/31-latence-2h.png)) : 1 156 alertes, p50 de 1,25 s, **p95 de 1,81 s**, maximum de 7,36 s. L'objectif p95 < 5 s est atteint, mais quelques alertes ont dépassé 5 s.
+
+### Analyse critique
+
+1. Sur 2 h de flux (150 971 paiements, 1 210 fraudes), les deux règles sont évaluées avec `fraude_injectee`, qu'elles ne lisent jamais.
+2. La règle montant a une précision de 85,5 % et un rappel de 100 %.
+3. Ce rappel est optimiste : le générateur injecte des montants d'au moins 11 fois la moyenne, donc toujours au-dessus du seuil de 10.
+4. Avec un facteur 12, le rappel tombe déjà à 93 % ; une fraude à 9 fois la moyenne passerait inaperçue.
+5. Ses 39 fausses alertes sont toutes de gros achats légitimes, que le montant seul ne permet pas de distinguer.
+6. La règle rafale détecte les 122 rafales, mais seulement 65,5 % de leurs paiements, car elle attend le 6e.
+7. Sa précision est de 58,7 %, mais 330 des 451 fausses alertes sont des paiements normaux d'une carte réellement attaquée.
+8. Les 121 autres viennent de rafales légitimes, qui ressemblent en tout point à une fraude.
+9. Augmenter le seuil n'aide pas : de 6 à 8, la précision passe de 58,7 à 55,8 % et le rappel de 65,5 à 41,9 %.
+10. En production, nous enverrions une seule alerte par carte et par rafale, et nous validerions les règles sur de vraies données, car les nôtres sont simulées.
 
 ## Limites connues
 
