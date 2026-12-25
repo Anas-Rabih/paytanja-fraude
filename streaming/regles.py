@@ -37,9 +37,12 @@ def alerte(regle, note):
     return ["tx_id", "carte_id", F.lit(regle).alias("regle"), note.alias("score"), ts]
 
 
-def montant(transactions, moyennes):
-    """Montant anormal : plus de 10 fois la moyenne de la carte. Sans état."""
-    seuil = FACTEUR_MONTANT * F.col("moyenne")
+def montant(transactions, moyennes, facteur=FACTEUR_MONTANT):
+    """Montant anormal : plus de 10 fois la moyenne de la carte. Sans état.
+
+    La détection garde toujours le facteur par défaut ; seule l'évaluation en essaie d'autres.
+    """
+    seuil = facteur * F.col("moyenne")
     return (
         transactions.join(F.broadcast(moyennes), "carte_id")
         .where(F.col("montant") > seuil)
@@ -47,12 +50,13 @@ def montant(transactions, moyennes):
     )
 
 
-def rafale(transactions):
+def rafale(transactions, seuil=SEUIL_RAFALE):
     """Rafale : toute transaction à partir de la 6e, dans une fenêtre d'une minute.
 
     collect_set élimine les doublons Kafka (même tx_id, même ts). Le rang suit l'heure
     des paiements, pas leur ordre d'arrivée : six paiements reçus ensemble ou un par un
     donnent la même alerte. Une transaction peut sortir de plusieurs fenêtres.
+    La détection garde toujours le seuil par défaut ; seule l'évaluation en essaie d'autres.
     """
     fenetres = (
         transactions.withWatermark("ts", f"{WATERMARK_S} seconds")
@@ -61,9 +65,9 @@ def rafale(transactions):
     )
     rang = F.col("position") + 1  # posexplode compte à partir de 0
     return (
-        fenetres.where(F.size("paiements") >= SEUIL_RAFALE)
+        fenetres.where(F.size("paiements") >= seuil)
         .select("carte_id", F.posexplode("paiements").alias("position", "p"))
-        .where(rang >= SEUIL_RAFALE)
+        .where(rang >= seuil)
         .select("carte_id", "p.*", "position")
-        .select(*alerte("rafale", score(rang, F.lit(SEUIL_RAFALE))))
+        .select(*alerte("rafale", score(rang, F.lit(seuil))))
     )

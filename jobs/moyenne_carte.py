@@ -49,11 +49,16 @@ def ecrire(spark, moyennes, jour):
     moyennes.withColumn("jour", F.lit(jour)).writeTo(TABLE).overwrite(filtre)
 
 
-def derniere(spark):
-    """Moyennes du jour le plus récent, pour la détection. Relancer un ancien jour ne les change pas."""
+def derniere(spark, avant=None):
+    """Moyennes du jour le plus récent, pour la détection. Relancer un ancien jour ne les change pas.
+
+    avant : ne regarder que les jours précédents, pour retrouver les moyennes utilisées ce jour-là.
+    """
     table = spark.table(TABLE)
     if "jour" not in table.columns:  # table de l'étape 3, avant le premier traitement quotidien
         return table
+    if avant is not None:
+        table = table.where(F.col("jour") < F.lit(avant))
     return table.where(F.col("jour") == F.lit(table.agg(F.max("jour")).first()[0]))
 
 

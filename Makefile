@@ -1,7 +1,7 @@
 PY := .venv/bin/python
 TOPICS := docker exec kafka-1 /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka-1:19092
 
-.PHONY: install up topics schema describe generer lire historique amorcer moyenne detection alertes carte latence verifier batch kpi demo-qualite install-airflow airflow test test-airflow test-reprise test-reprise-detection test-reprise-cassandra reset down
+.PHONY: install up topics schema describe generer lire historique amorcer moyenne detection alertes carte latence verifier batch kpi evaluation demo-qualite install-airflow airflow test test-airflow test-reprise test-reprise-detection test-reprise-cassandra reset down
 
 install: .venv/.ok            ## Environnement Python
 .venv/.ok: requirements.txt
@@ -49,6 +49,9 @@ batch: install                ## Un jour, de Bronze à Gold : make batch DATE=20
 
 kpi: install                  ## Indicateurs d'un jour : make kpi DATE=2026-12-24
 	@$(PY) -m jobs.kpi "$(DATE)"
+
+evaluation: install          ## Précision et rappel des règles : make evaluation DATE=2026-12-24
+	@$(PY) -m jobs.evaluation "$(DATE)"
 
 demo-qualite: install         ## Une donnée invalide bloque Gold (warehouse temporaire)
 	$(PY) -m jobs.demo_qualite
