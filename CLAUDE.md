@@ -31,6 +31,7 @@ Spark 4.1.x, Iceberg 1.12.0 (`iceberg-spark-runtime-4.1_2.13`), Kafka 4.4.0, Cas
 - Moyenne Gold : une partition par jour ; la détection lit le jour le plus récent.
 - Airflow : lancer par `airflow/lancer.sh`, pas `airflow standalone` (port 8793 ouvert sur le réseau).
 - Rappel de la rafale : mesurer par transaction et par rafale.
+- `jobs/evaluation.py` est le seul programme qui utilise `fraude_injectee`. Il ne compte que les paiements faits pendant que la détection tournait (`checkpoints/detection_activite`). Ne jamais modifier le générateur ni les règles pour améliorer les chiffres.
 
 ## Étapes
 
@@ -44,4 +45,4 @@ Spark 4.1.x, Iceberg 1.12.0 (`iceberg-spark-runtime-4.1_2.13`), Kafka 4.4.0, Cas
 
 ## Commandes
 
-`make up`, `make amorcer`, `make moyenne`, `make historique`, `make detection`, `make alertes`, `make carte CARTE=C0042`, `make latence`, `make generer`, `make verifier`, `make batch DATE=2026-12-24`, `make kpi DATE=2026-12-24`, `make demo-qualite`, `make airflow`, `make lire`, `make describe`, `make test`, `make test-airflow`, `make test-reprise`, `make test-reprise-detection`, `make test-reprise-cassandra`, `make reset`, `make down`
+`make up`, `make amorcer`, `make moyenne`, `make historique`, `make detection`, `make alertes`, `make carte CARTE=C0042`, `make latence`, `make generer`, `make verifier`, `make batch DATE=2026-12-24`, `make kpi DATE=2026-12-24`, `make evaluation DATE=2026-12-24`, `make demo-qualite`, `make airflow`, `make lire`, `make describe`, `make test`, `make test-airflow`, `make test-reprise`, `make test-reprise-detection`, `make test-reprise-cassandra`, `make reset`, `make down`

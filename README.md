@@ -2,7 +2,7 @@
 
 Mini-projet Big Data (Pr. H. Zili). Données entièrement générées.
 
-**État :** étape 5 sur 6 (cluster, générateur, historique Iceberg Bronze, détection, Cassandra, traitement quotidien Airflow). Évaluation à venir.
+**État :** étape 5 sur 6 (cluster, générateur, historique Iceberg Bronze, détection, Cassandra, traitement quotidien Airflow). Le programme d'évaluation est prêt, la mesure reste à faire.
 
 **Référence :** [cahier des charges](docs/cahier-des-charges.md) (exigences, architecture, planning, risques).
 
@@ -22,6 +22,7 @@ make carte CARTE=C0042  # ses 20 dernières transactions et le temps de réponse
 make latence   # p50, p95 et max des alertes sur 5 min de flux
 make batch DATE=2026-12-24  # un jour : Silver, contrôle qualité, Gold
 make kpi DATE=2026-12-24    # indicateurs par ville
+make evaluation DATE=2026-12-24  # précision et rappel de chaque règle
 make demo-qualite  # une donnée invalide bloque Gold, dans un warehouse temporaire
 make airflow   # Airflow sur http://127.0.0.1:8080, Ctrl+C pour arrêter
 make lire      # dans un autre terminal : affiche 10 messages
@@ -207,7 +208,31 @@ Machine de 16 Go, dont 13,3 Go visibles par Linux, avec deux navigateurs ouverts
 
 Le swap de 8 Go était plein pendant la mesure. Fermer les navigateurs avant de lancer aussi l'historique et la détection.
 
+## Évaluation (étape 6)
+
+`make evaluation DATE=…` compare l'étiquette `fraude_injectee` de Silver aux alertes réellement envoyées, lues dans Bronze. C'est le seul programme qui utilise cette étiquette.
+
+| Choix | Raison |
+|---|---|
+| Alertes réelles, pas recalculées | On évalue ce que la détection a envoyé, retards et relances compris |
+| Seulement les paiements faits pendant que la détection tournait | Les autres n'ont pas pu être signalés à temps. La détection note ses périodes dans `checkpoints/detection_activite`, car Spark ne garde que ses 100 derniers lots |
+| Amorçage exclu par son offset Kafka vide | Il n'est jamais passé par la détection |
+| Intervalle de Wilson à 95 % | Il reste utile quand le rappel vaut 100 %, où l'intervalle classique aurait une largeur nulle |
+| Rappel par transaction et par rafale | La règle attend le 6e paiement : les premiers d'une rafale sont toujours manqués, même si elle est détectée |
+| Rafale : paiements étiquetés d'une carte espacés de moins de 60 s | Elle est détectée si au moins un paiement est signalé par la règle rafale. Une rafale coupée par la période n'est pas comptée |
+| Fausse alerte « rafale légitime » déduite | Les paiements normaux d'une carte sont espacés d'au moins 14 s, donc 5 par minute au plus. Sans rafale frauduleuse dans la minute précédente, seule une rafale légitime peut déclencher la règle |
+| Sensibilité calculée avec les fonctions de la détection | Seul le réglage change. Les règles en service gardent 10 et « plus de 5 », fixés par l'énoncé |
+| Moyennes du dernier jour avant celui évalué | Ce sont celles que la détection lisait, pas celles que `make batch` calcule ensuite |
+| Contrôle final | La règle actuelle recalculée doit redonner exactement les alertes envoyées ; tout écart est affiché |
+
+Résultats : à mesurer sur un flux propre.
+
 ## Limites connues
+
+- Les paiements d'une même rafale ne sont pas indépendants : pour cette règle, les intervalles par transaction sont trop étroits. Celui du rappel par rafale est plus fiable.
+- L'évaluation porte sur des fraudes simulées : elle mesure les règles face à notre générateur, pas face à de vraies fraudes.
+- Une rafale interrompue par l'arrêt du générateur, ou à cheval sur minuit UTC, est comptée comme une rafale plus courte.
+- Relancer le générateur pendant la mesure rapproche des paiements normaux et peut créer de fausses rafales : faire la mesure en un seul lancement.
 
 - Un paiement arrivé dans Bronze après 00:30 n'est pas dans le Gold de la veille : relancer `make batch` pour ce jour.
 - Le contrôle est tout ou rien : une seule ligne invalide bloque la journée. Silver garde ce jour refusé ; ses lecteurs doivent en tenir compte.
@@ -236,4 +261,4 @@ Le swap de 8 Go était plein pendant la mesure. Fermer les navigateurs avant de 
 
 ## Usage d'assistants IA
 
-Le cahier des charges et le code des étapes 1 à 5 ont été rédigés avec Claude (Anthropic), à partir du cours. À compléter par le binôme : relecture, tests et modifications.
+Le cahier des charges et le code des étapes 1 à 6 ont été rédigés avec Claude (Anthropic), à partir du cours. À compléter par le binôme : relecture, tests et modifications.
