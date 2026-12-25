@@ -1,0 +1,3 @@
+# Contraintes officielles : les versions exactes testées par Airflow pour Python 3.12
+--constraint https://raw.githubusercontent.com/apache/airflow/constraints-3.3.2/constraints-3.12.txt
+apache-airflow==3.3.2

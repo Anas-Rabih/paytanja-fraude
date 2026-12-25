@@ -1,12 +1,18 @@
 PY := .venv/bin/python
 TOPICS := docker exec kafka-1 /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka-1:19092
 
-.PHONY: install up topics schema describe generer lire historique amorcer moyenne detection alertes carte latence verifier batch kpi demo-qualite test test-reprise test-reprise-detection test-reprise-cassandra reset down
+.PHONY: install up topics schema describe generer lire historique amorcer moyenne detection alertes carte latence verifier batch kpi demo-qualite install-airflow airflow test test-airflow test-reprise test-reprise-detection test-reprise-cassandra reset down
 
 install: .venv/.ok            ## Environnement Python
 .venv/.ok: requirements.txt
 	python3.12 -m venv .venv
 	.venv/bin/pip install -q -r requirements.txt
+	touch $@
+
+install-airflow: .venv-airflow/.ok ## Environnement d'Airflow, séparé, versions fixées par ses contraintes officielles
+.venv-airflow/.ok: airflow/requirements.txt
+	python3.12 -m venv .venv-airflow
+	.venv-airflow/bin/pip install -q -r airflow/requirements.txt
 	touch $@
 
 up: install                   ## Tout démarrer (Kafka, Cassandra, topics, table)
@@ -47,6 +53,9 @@ kpi: install                  ## Indicateurs d'un jour : make kpi DATE=2026-12-2
 demo-qualite: install         ## Une donnée invalide bloque Gold (warehouse temporaire)
 	$(PY) -m jobs.demo_qualite
 
+airflow: install install-airflow ## Airflow sur http://127.0.0.1:8080 (Ctrl+C pour arrêter)
+	./airflow/lancer.sh
+
 detection: install            ## Règles montant et rafale vers le topic alertes (Ctrl+C pour arrêter)
 	$(PY) -m streaming.detection
 
@@ -73,6 +82,10 @@ test-reprise-cassandra: install ## kill -9 pendant l'écriture vers Cassandra
 
 test: install                 ## Tests sans Docker
 	$(PY) -m pytest -q
+
+test-airflow: install-airflow ## Tests du DAG, avec le Python d'Airflow
+	@dossier=$$(mktemp -d); trap 'rm -rf "$$dossier"' EXIT; \
+	AIRFLOW_HOME_ESSAI=$$dossier bash -c 'source airflow/env.sh && python tests_airflow/test_dag.py -v'
 
 reset: install                ## Effacer Kafka, checkpoints, warehouse et table Cassandra (demande confirmation)
 	$(PY) -m streaming.reset
