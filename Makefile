@@ -1,7 +1,7 @@
 PY := .venv/bin/python
 TOPICS := docker exec kafka-1 /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka-1:19092
 
-.PHONY: install up topics schema describe generer lire historique amorcer moyenne detection alertes carte latence verifier test test-reprise test-reprise-detection test-reprise-cassandra reset down
+.PHONY: install up topics schema describe generer lire historique amorcer moyenne detection alertes carte latence verifier batch kpi demo-qualite test test-reprise test-reprise-detection test-reprise-cassandra reset down
 
 install: .venv/.ok            ## Environnement Python
 .venv/.ok: requirements.txt
@@ -35,8 +35,17 @@ historique: install           ## Kafka vers Iceberg Bronze (Ctrl+C pour arrêter
 amorcer: install              ## 3 jours passés dans Bronze (historique arrêté)
 	$(PY) -m generateur.amorcage
 
-moyenne: install              ## Moyenne par carte : Bronze vers Gold
-	$(PY) -m jobs.moyenne_carte
+moyenne: install              ## Jours passés de Bronze pas encore traités, jusqu'à la moyenne par carte
+	$(PY) -m jobs.batch
+
+batch: install                ## Un jour, de Bronze à Gold : make batch DATE=2026-12-24
+	$(PY) -m jobs.batch "$(DATE)"
+
+kpi: install                  ## Indicateurs d'un jour : make kpi DATE=2026-12-24
+	@$(PY) -m jobs.kpi "$(DATE)"
+
+demo-qualite: install         ## Une donnée invalide bloque Gold (warehouse temporaire)
+	$(PY) -m jobs.demo_qualite
 
 detection: install            ## Règles montant et rafale vers le topic alertes (Ctrl+C pour arrêter)
 	$(PY) -m streaming.detection

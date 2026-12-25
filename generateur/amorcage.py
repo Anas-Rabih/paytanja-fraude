@@ -35,6 +35,19 @@ def deja_amorce(spark, jour):
                 .where(bronze.filtre_jours([jour])).where("c.kafka_offset IS NULL").isEmpty())
 
 
+def charger_jour(spark, jour, duree=DUREE_S):
+    with tempfile.TemporaryDirectory() as dossier:
+        fichier = Path(dossier, "jour.json")
+        ecrire_jour(fichier, jour, duree)
+        messages = spark.read.text(str(fichier)).select(
+            F.col("value").alias("valeur"),
+            F.lit(None).cast("int").alias("kafka_partition"),
+            F.lit(None).cast("bigint").alias("kafka_offset"),
+            F.lit(None).cast("timestamp").alias("kafka_ts"),
+        )
+        bronze.fusionner(bronze.separer(messages)[0])  # un commit par jour : tout ou rien
+
+
 def amorcer(spark, aujourd_hui, duree=DUREE_S):
     bronze.creer_tables(spark)
     for recul in range(NB_JOURS, 0, -1):
@@ -42,16 +55,7 @@ def amorcer(spark, aujourd_hui, duree=DUREE_S):
         if deja_amorce(spark, jour):
             print(f"{jour} : déjà amorcé, ignoré")
             continue
-        with tempfile.TemporaryDirectory() as dossier:
-            fichier = Path(dossier, "jour.json")
-            ecrire_jour(fichier, jour, duree)
-            messages = spark.read.text(str(fichier)).select(
-                F.col("value").alias("valeur"),
-                F.lit(None).cast("int").alias("kafka_partition"),
-                F.lit(None).cast("bigint").alias("kafka_offset"),
-                F.lit(None).cast("timestamp").alias("kafka_ts"),
-            )
-            bronze.fusionner(bronze.separer(messages)[0])  # un commit par jour : tout ou rien
+        charger_jour(spark, jour, duree)
         nb = spark.table(bronze.TABLE).alias("c").where(bronze.filtre_jours([jour])).count()
         print(f"{jour} : amorcé, {nb} transactions ce jour dans Bronze", flush=True)
 
