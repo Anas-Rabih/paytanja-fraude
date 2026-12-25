@@ -78,6 +78,7 @@ def test_refuse_si_make_up_n_a_pas_cree_la_table(table):
 
 def test_echec_relance_sans_arreter_les_autres_requetes(spark, tmp_path):
     """La requête secondaire échoue une fois : même lot rejoué, l'essentielle n'est pas arrêtée."""
+    spark.streams.resetTerminated()  # oublier les requêtes finies des tests précédents
     essais, relances = [], []
 
     def demarrer(nom, fonction):
